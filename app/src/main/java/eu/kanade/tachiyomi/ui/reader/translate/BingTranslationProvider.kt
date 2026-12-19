@@ -11,29 +11,39 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.Cookie
+import okhttp3.CookieJar
 import okhttp3.FormBody
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Free Bing web translator client, the same unofficial endpoint the Edge browser
- * translation feature uses. It needs no API key, but it is not a public API:
+ * Free Bing web translator client, the same unofficial endpoint the Bing
+ * Translator web page uses. It needs no API key, but it is not a public API:
  * Microsoft can change or block it at any time, so this stays behind
  * [TranslationProvider] and every failure surfaces to the reader instead of
  * silently dropping text.
+ *
+ * The endpoint rejects bare requests with `{"statusCode":400}`; it only
+ * answers with the session values (IG, IID, abuse-prevention key/token) and
+ * cookies scraped from the translator page, so those are fetched first and
+ * cached until they expire.
  */
 class BingTranslationProvider(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .cookieJar(InMemoryCookieJar())
         .build(),
 ) : TranslationProvider {
 
     private val json = Json { ignoreUnknownKeys = true }
     private val requestMutex = Mutex()
     private var lastRequestAt = 0L
+    private var session: Session? = null
 
     override suspend fun translate(
         texts: List<String>,
@@ -71,30 +81,10 @@ class BingTranslationProvider(
         sourceLanguage: String,
         targetLanguage: String,
     ): List<String> {
-        val body = FormBody.Builder()
-            .add("fromLang", sourceLanguage.toBingLanguage())
-            .add("to", targetLanguage.toBingLanguage())
-            .add("text", texts.joinToString(SEPARATOR))
-            .build()
-        val request = Request.Builder()
-            .url(ENDPOINT)
-            .header("User-Agent", USER_AGENT)
-            .post(body)
-            .build()
-
-        val responseBody = requestMutex.withLock {
-            val wait = MIN_REQUEST_GAP_MS - (System.currentTimeMillis() - lastRequestAt)
-            if (wait > 0) delay(wait)
-            lastRequestAt = System.currentTimeMillis()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw IOException("Bing translation failed: HTTP ${response.code}")
-                }
-                response.body.string()
-            }
-        }
-
-        val translated = parseResponse(responseBody)
+        val translated = requestTranslation(texts, sourceLanguage, targetLanguage, refreshSession = false)
+            // A cached session can be rejected before its stated expiry; fetch a
+            // fresh one and retry exactly once instead of failing the page.
+            ?: requestTranslation(texts, sourceLanguage, targetLanguage, refreshSession = true)
             ?: throw IOException("Bing translation returned an unexpected response")
         val parts = translated.split(SEPARATOR)
         // The separator can be eaten by translation; fall back to per-text calls
@@ -103,6 +93,68 @@ class BingTranslationProvider(
             return texts.map { translateChunk(listOf(it), sourceLanguage, targetLanguage).first() }
         }
         return parts
+    }
+
+    /** Returns the translated text, or null when Bing rejects the session. */
+    private suspend fun requestTranslation(
+        texts: List<String>,
+        sourceLanguage: String,
+        targetLanguage: String,
+        refreshSession: Boolean,
+    ): String? = requestMutex.withLock {
+        val activeSession = if (refreshSession) {
+            fetchSession()
+        } else {
+            session?.takeIf { it.expiresAt > System.currentTimeMillis() } ?: fetchSession()
+        }
+        session = activeSession
+
+        val body = FormBody.Builder()
+            .add("fromLang", sourceLanguage.toBingLanguage())
+            .add("text", texts.joinToString(SEPARATOR))
+            .add("to", targetLanguage.toBingLanguage())
+            .add("token", activeSession.token)
+            .add("key", activeSession.key)
+            .build()
+        val request = Request.Builder()
+            .url("$ENDPOINT&IG=${activeSession.ig}&IID=${activeSession.iid}")
+            .header("User-Agent", USER_AGENT)
+            .header("Referer", TRANSLATOR_PAGE)
+            .post(body)
+            .build()
+
+        val wait = MIN_REQUEST_GAP_MS - (System.currentTimeMillis() - lastRequestAt)
+        if (wait > 0) delay(wait)
+        lastRequestAt = System.currentTimeMillis()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@withLock null
+            parseResponse(response.body.string())
+        }
+    }
+
+    private fun fetchSession(): Session {
+        val request = Request.Builder()
+            .url(TRANSLATOR_PAGE)
+            .header("User-Agent", USER_AGENT)
+            .build()
+        val page = client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("Bing translation failed: HTTP ${response.code}")
+            }
+            response.body.string()
+        }
+        val ig = IG_REGEX.find(page)?.groupValues?.get(1)
+        val iid = IID_REGEX.find(page)?.groupValues?.get(1)
+        val abuse = ABUSE_REGEX.find(page)
+        if (ig == null || iid == null || abuse == null) {
+            throw IOException("Bing translation returned an unexpected response")
+        }
+        val (key, token, expiry) = abuse.destructured
+        val now = System.currentTimeMillis()
+        val expiryValue = expiry.toLongOrNull() ?: SESSION_FALLBACK_TTL_MS
+        // The page gives either an epoch expiry or a lifetime in milliseconds.
+        val expiresAt = if (expiryValue > now) expiryValue else now + expiryValue
+        return Session(ig = ig, iid = iid, key = key, token = token, expiresAt = expiresAt)
     }
 
     private fun parseResponse(body: String): String? {
@@ -119,13 +171,42 @@ class BingTranslationProvider(
         else -> lowercase()
     }
 
+    private data class Session(
+        val ig: String,
+        val iid: String,
+        val key: String,
+        val token: String,
+        val expiresAt: Long,
+    )
+
+    /** Bing ties the session to the cookies set by the translator page. */
+    private class InMemoryCookieJar : CookieJar {
+        private val cookies = mutableMapOf<String, List<Cookie>>()
+
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            this.cookies[url.host] = cookies
+        }
+
+        override fun loadForRequest(url: HttpUrl): List<Cookie> {
+            return cookies[url.host].orEmpty()
+                .filter { it.expiresAt > System.currentTimeMillis() }
+        }
+    }
+
     companion object {
+        private const val TRANSLATOR_PAGE = "https://www.bing.com/translator"
         private const val ENDPOINT = "https://www.bing.com/ttranslatev3?isVertical=1"
         private const val USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) " +
-                "Chrome/120.0 Mobile Safari/537.36 EdgA/120.0"
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0"
         private const val SEPARATOR = "\n"
         private const val MAX_CHARS_PER_REQUEST = 900
         private const val MIN_REQUEST_GAP_MS = 350L
+        private const val SESSION_FALLBACK_TTL_MS = 3_600_000L
+        private val IG_REGEX = Regex("""IG:"([^"]+)"""")
+        private val IID_REGEX = Regex("""data-iid="([^"]+)"""")
+        private val ABUSE_REGEX = Regex(
+            """params_AbusePreventionHelper\s*=\s*\[\s*(\d+)\s*,\s*"([^"]+)"\s*,\s*(\d+)\s*]""",
+        )
     }
 }
