@@ -27,7 +27,13 @@ class AutoTranslateController(
         cache[cacheKey]?.let { return it }
 
         val ocrBlocks = withContext(Dispatchers.Default) {
-            ocr.recognize(bitmap, sourceLanguage)
+            // The capture is the whole window, so drop blocks in the top and
+            // bottom reader chrome (title, chapter, page indicator) instead of
+            // translating the app UI along with the page.
+            ocr.recognize(bitmap, sourceLanguage).filter { block ->
+                val centerY = block.bounds.centerY().toFloat() / bitmap.height
+                centerY in CHROME_TOP_FRACTION..CHROME_BOTTOM_FRACTION
+            }
         }
         if (ocrBlocks.isEmpty()) {
             cache[cacheKey] = emptyList()
@@ -48,6 +54,9 @@ class AutoTranslateController(
     }
 
     companion object {
+        private const val CHROME_TOP_FRACTION = 0.14f
+        private const val CHROME_BOTTOM_FRACTION = 0.88f
+
         /**
          * Captures what is currently rendered. This works for every viewer
          * (pager and webtoon) without touching their internals; the trade-off is

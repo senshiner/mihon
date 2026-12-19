@@ -3,13 +3,13 @@ package eu.kanade.tachiyomi.ui.reader.translate
 import java.io.IOException
 
 /**
- * Bing stays the primary provider; Google only runs when Bing fails, so a
- * Bing rejection (session, captcha, rate limit) does not lose the page. If
- * both fail, both reasons are reported for diagnosis.
+ * Google is the primary provider because its free endpoint answers reliably;
+ * Bing only runs when Google fails, since Bing rejects many non-browser
+ * clients. If both fail, both reasons are reported for diagnosis.
  */
 class FallbackTranslationProvider(
-    private val primary: TranslationProvider = BingTranslationProvider(),
-    private val fallback: TranslationProvider = GoogleTranslationProvider(),
+    private val primary: TranslationProvider = GoogleTranslationProvider(),
+    private val fallback: TranslationProvider = BingTranslationProvider(),
 ) : TranslationProvider {
 
     override suspend fun translate(
