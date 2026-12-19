@@ -26,10 +26,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -100,6 +102,9 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
+import eu.kanade.tachiyomi.ui.reader.translate.AutoTranslateController
+import eu.kanade.tachiyomi.ui.reader.translate.AutoTranslateOverlay
+import eu.kanade.tachiyomi.ui.reader.translate.TranslatedBlock
 import eu.kanade.tachiyomi.ui.reader.viewer.LocalPageColorFilter
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerEasing
@@ -218,6 +223,21 @@ class ReaderActivity : BaseActivity() {
             val colorOverlayMode by readerPreferences.colorFilterMode.collectAsState()
             val brightness by settingsViewModel.brightness.collectAsState()
             var pageToSave by remember { mutableStateOf<ReaderPage?>(null) }
+            val autoTranslateController = remember { AutoTranslateController() }
+            var translatedBlocks by remember { mutableStateOf<List<TranslatedBlock>>(emptyList()) }
+            var isTranslating by remember { mutableStateOf(false) }
+            val translateScope = rememberCoroutineScope()
+            // The overlay matches the captured visible area, so a page change invalidates it.
+            LaunchedEffect(state.currentPage, state.currentChapter?.chapter?.id) {
+                translatedBlocks = emptyList()
+            }
+            val autoTranslateSource by readerPreferences.autoTranslateSourceLanguage.collectAsState()
+            val autoTranslateTarget by readerPreferences.autoTranslateTargetLanguage.collectAsState()
+            // A language change invalidates the overlay and every cached page.
+            LaunchedEffect(autoTranslateSource, autoTranslateTarget) {
+                autoTranslateController.clearCache()
+                translatedBlocks = emptyList()
+            }
             val requestStoragePermission =
                 rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
                     val page = pageToSave ?: return@rememberLauncherForActivityResult
@@ -307,6 +327,57 @@ class ReaderActivity : BaseActivity() {
                 }
 
                 ReaderNavigationOverlay(state = navigationOverlayState)
+
+                if (translatedBlocks.isNotEmpty()) {
+                    AutoTranslateOverlay(blocks = translatedBlocks)
+                }
+
+                if (state.menuVisible) {
+                    Button(
+                        onClick = {
+                            if (translatedBlocks.isNotEmpty()) {
+                                translatedBlocks = emptyList()
+                            } else if (!isTranslating) {
+                                val bitmap = AutoTranslateController.capture(window.decorView)
+                                if (bitmap == null) {
+                                    toast("Auto translate: page is not ready yet")
+                                } else {
+                                    isTranslating = true
+                                    translateScope.launch {
+                                        try {
+                                            val blocks = autoTranslateController.translatePage(
+                                                pageKey = "${state.currentChapter?.chapter?.id}-${state.currentPage}",
+                                                bitmap = bitmap,
+                                                sourceLanguage = autoTranslateSource,
+                                                targetLanguage = autoTranslateTarget,
+                                            )
+                                            translatedBlocks = blocks
+                                            if (blocks.isEmpty()) {
+                                                toast("Auto translate: no text found on this page")
+                                            }
+                                        } catch (e: Exception) {
+                                            toast("Auto translate failed: ${e.message}")
+                                        } finally {
+                                            isTranslating = false
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .padding(end = 16.dp, bottom = 96.dp),
+                    ) {
+                        Text(
+                            when {
+                                isTranslating -> "Translating..."
+                                translatedBlocks.isNotEmpty() -> "Hide translation"
+                                else -> "Translate"
+                            },
+                        )
+                    }
+                }
 
                 AppBars(state = state)
             }
