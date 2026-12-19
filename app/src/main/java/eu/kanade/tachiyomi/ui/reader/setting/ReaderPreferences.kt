@@ -115,6 +115,16 @@ class ReaderPreferences(
 
     val webtoonDisableZoomOut: Preference<Boolean> = preferenceStore.getBoolean("webtoon_disable_zoom_out", false)
 
+    val autoTranslateSourceLanguage: Preference<String> = preferenceStore.getString(
+        "pref_auto_translate_source_language",
+        "auto",
+    )
+
+    val autoTranslateTargetLanguage: Preference<String> = preferenceStore.getString(
+        "pref_auto_translate_target_language",
+        "id",
+    )
+
     // endregion
 
     // region Split two-page spread
