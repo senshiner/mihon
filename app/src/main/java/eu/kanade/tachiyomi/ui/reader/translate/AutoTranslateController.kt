@@ -1,0 +1,64 @@
+package eu.kanade.tachiyomi.ui.reader.translate
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Runs OCR plus translation for one captured page and caches the result per page
+ * and language pair, so revisiting a page does not spend another Bing request.
+ */
+class AutoTranslateController(
+    private val ocr: PageOcr = PageOcr(),
+    private val provider: TranslationProvider = BingTranslationProvider(),
+) {
+
+    private val cache = mutableMapOf<String, List<TranslatedBlock>>()
+
+    suspend fun translatePage(
+        pageKey: String,
+        bitmap: Bitmap,
+        sourceLanguage: String,
+        targetLanguage: String,
+    ): List<TranslatedBlock> {
+        val cacheKey = "$pageKey|$sourceLanguage|$targetLanguage"
+        cache[cacheKey]?.let { return it }
+
+        val ocrBlocks = withContext(Dispatchers.Default) {
+            ocr.recognize(bitmap, sourceLanguage)
+        }
+        if (ocrBlocks.isEmpty()) {
+            cache[cacheKey] = emptyList()
+            return emptyList()
+        }
+        val translations = provider.translate(
+            texts = ocrBlocks.map { it.text },
+            sourceLanguage = sourceLanguage,
+            targetLanguage = targetLanguage,
+        )
+        val blocks = toTranslatedBlocks(ocrBlocks, translations, bitmap)
+        cache[cacheKey] = blocks
+        return blocks
+    }
+
+    fun clearCache() {
+        cache.clear()
+    }
+
+    companion object {
+        /**
+         * Captures what is currently rendered. This works for every viewer
+         * (pager and webtoon) without touching their internals; the trade-off is
+         * that the overlay matches the visible area only and is cleared when the
+         * page changes, since zooming or scrolling would misalign it.
+         */
+        fun capture(view: View): Bitmap? {
+            if (view.width == 0 || view.height == 0) return null
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            return bitmap
+        }
+    }
+}
