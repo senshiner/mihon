@@ -26,6 +26,32 @@ private val themes = listOf(
     MR.strings.automatic_background to 3,
 )
 
+// Language names in their own language, so they stay readable whatever the app language is.
+private val autoTranslateSourceLanguages = listOf(
+    "Auto" to "auto",
+    "日本語" to "ja",
+    "한국어" to "ko",
+    "中文" to "zh",
+    "English" to "en",
+)
+
+private val autoTranslateTargetLanguages = listOf(
+    "Bahasa Indonesia" to "id",
+    "English" to "en",
+    "日本語" to "ja",
+    "한국어" to "ko",
+    "中文" to "zh",
+    "Bahasa Melayu" to "ms",
+    "ไทย" to "th",
+    "Tiếng Việt" to "vi",
+    "Español" to "es",
+    "Português" to "pt",
+    "Français" to "fr",
+    "Deutsch" to "de",
+    "Русский" to "ru",
+    "العربية" to "ar",
+)
+
 private val flashColors = listOf(
     MR.strings.pref_flash_style_black to ReaderPreferences.FlashColor.BLACK,
     MR.strings.pref_flash_style_white to ReaderPreferences.FlashColor.WHITE,
@@ -163,6 +189,28 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
                     label = { Text(stringResource(labelRes)) },
                 )
             }
+        }
+    }
+
+    val autoTranslateSource by viewModel.preferences.autoTranslateSourceLanguage.collectAsState()
+    SettingsChipRow(MR.strings.pref_auto_translate_source_language) {
+        autoTranslateSourceLanguages.forEach { (label, value) ->
+            FilterChip(
+                selected = autoTranslateSource == value,
+                onClick = { viewModel.preferences.autoTranslateSourceLanguage.set(value) },
+                label = { Text(label) },
+            )
+        }
+    }
+
+    val autoTranslateTarget by viewModel.preferences.autoTranslateTargetLanguage.collectAsState()
+    SettingsChipRow(MR.strings.pref_auto_translate_target_language) {
+        autoTranslateTargetLanguages.forEach { (label, value) ->
+            FilterChip(
+                selected = autoTranslateTarget == value,
+                onClick = { viewModel.preferences.autoTranslateTargetLanguage.set(value) },
+                label = { Text(label) },
+            )
         }
     }
 }
