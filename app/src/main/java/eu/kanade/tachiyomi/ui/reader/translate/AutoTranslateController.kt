@@ -8,11 +8,11 @@ import kotlinx.coroutines.withContext
 
 /**
  * Runs OCR plus translation for one captured page and caches the result per page
- * and language pair, so revisiting a page does not spend another Bing request.
+ * and language pair, so revisiting a page does not spend another translation request.
  */
 class AutoTranslateController(
     private val ocr: PageOcr = PageOcr(),
-    private val provider: TranslationProvider = BingTranslationProvider(),
+    private val provider: TranslationProvider = FallbackTranslationProvider(),
 ) {
 
     private val cache = mutableMapOf<String, List<TranslatedBlock>>()

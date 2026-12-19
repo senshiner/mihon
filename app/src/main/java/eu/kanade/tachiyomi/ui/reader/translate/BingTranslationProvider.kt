@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -44,6 +45,7 @@ class BingTranslationProvider(
     private val requestMutex = Mutex()
     private var lastRequestAt = 0L
     private var session: Session? = null
+    private var lastErrorDetail: String? = null
 
     override suspend fun translate(
         texts: List<String>,
@@ -85,7 +87,9 @@ class BingTranslationProvider(
             // A cached session can be rejected before its stated expiry; fetch a
             // fresh one and retry exactly once instead of failing the page.
             ?: requestTranslation(texts, sourceLanguage, targetLanguage, refreshSession = true)
-            ?: throw IOException("Bing translation returned an unexpected response")
+            ?: throw IOException(
+                "Bing translation failed" + (lastErrorDetail?.let { ": $it" } ?: ""),
+            )
         val parts = translated.split(SEPARATOR)
         // The separator can be eaten by translation; fall back to per-text calls
         // only when the split does not line up, so ordering is never guessed.
@@ -127,8 +131,16 @@ class BingTranslationProvider(
         if (wait > 0) delay(wait)
         lastRequestAt = System.currentTimeMillis()
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return@withLock null
-            parseResponse(response.body.string())
+            val responseBody = response.body.string()
+            if (!response.isSuccessful) {
+                lastErrorDetail = "HTTP ${response.code}" + describeBody(responseBody)
+                return@withLock null
+            }
+            parseResponse(responseBody).also { translated ->
+                if (translated == null) {
+                    lastErrorDetail = "HTTP ${response.code}" + describeBody(responseBody)
+                }
+            }
         }
     }
 
@@ -147,7 +159,10 @@ class BingTranslationProvider(
         val iid = IID_REGEX.find(page)?.groupValues?.get(1)
         val abuse = ABUSE_REGEX.find(page)
         if (ig == null || iid == null || abuse == null) {
-            throw IOException("Bing translation returned an unexpected response")
+            throw IOException(
+                "Bing translation failed: no session in translator page" +
+                    " (IG=${ig != null}, IID=${iid != null}, token=${abuse != null})",
+            )
         }
         val (key, token, expiry) = abuse.destructured
         val now = System.currentTimeMillis()
@@ -155,6 +170,19 @@ class BingTranslationProvider(
         // The page gives either an epoch expiry or a lifetime in milliseconds.
         val expiresAt = if (expiryValue > now) expiryValue else now + expiryValue
         return Session(ig = ig, iid = iid, key = key, token = token, expiresAt = expiresAt)
+    }
+
+    /** Extracts Bing's own error fields so the toast says why it failed. */
+    private fun describeBody(body: String): String {
+        val root = runCatching { json.parseToJsonElement(body) }.getOrNull() as? JsonObject
+            ?: return if (body.isBlank()) " (empty body)" else " (unparseable body)"
+        val details = listOfNotNull(
+            root["statusCode"]?.let { "statusCode=${(it as? JsonPrimitive)?.content}" },
+            root["ShowCaptcha"]?.let { "ShowCaptcha=${(it as? JsonPrimitive)?.content}" },
+            root["errorMessage"]?.let { (it as? JsonPrimitive)?.content }
+                ?.takeIf { it.isNotBlank() }?.let { "errorMessage=$it" },
+        )
+        return if (details.isEmpty()) " (unexpected body)" else " (${details.joinToString(", ")})"
     }
 
     private fun parseResponse(body: String): String? {
