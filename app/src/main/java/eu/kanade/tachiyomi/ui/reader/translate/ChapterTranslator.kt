@@ -104,19 +104,35 @@ class ChapterTranslator(
 
     private fun readPageBitmaps(chapterFile: UniFile): List<Bitmap> {
         if (chapterFile.isDirectory) {
-            return chapterFile.listFiles().orEmpty()
-                .filter { it.isFile && it.name?.substringAfterLast('.', "")?.lowercase() in IMAGE_EXTENSIONS }
-                .sortedBy { it.name }
-                .mapNotNull { file ->
-                    file.openInputStream().use { BitmapFactory.decodeStream(it) }
+            // Walk recursively and try decoding every file: downloaded
+            // pages can sit in a subfolder or carry an unusual extension,
+            // and a name filter would report an empty chapter.
+            val files = mutableListOf<UniFile>()
+            fun collect(dir: UniFile) {
+                dir.listFiles().orEmpty().forEach { child ->
+                    if (child.isDirectory) collect(child) else if (child.isFile) files += child
                 }
+            }
+            collect(chapterFile)
+            val bitmaps = files.sortedBy { it.name }.mapNotNull { file ->
+                runCatching {
+                    file.openInputStream().use { BitmapFactory.decodeStream(it) }
+                }.getOrNull()
+            }
+            if (bitmaps.isNotEmpty()) return bitmaps
+            // An empty folder can shadow the CBZ saved next to it.
+            val cbz = runCatching {
+                chapterFile.parentFile?.findFile((chapterFile.name ?: "") + ".cbz")
+            }.getOrNull()
+            if (cbz != null) return readPageBitmaps(cbz)
+            return emptyList()
         }
         val entries = mutableListOf<Pair<String, ByteArray>>()
         ZipInputStream(chapterFile.openInputStream()).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
                 val name = entry.name
-                if (!entry.isDirectory && name.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS) {
+                if (!entry.isDirectory) {
                     entries += name to zip.readBytes()
                 }
                 entry = zip.nextEntry
@@ -200,7 +216,7 @@ class ChapterTranslator(
             |  <Translator>Auto translate</Translator>
             |  <LanguageISO>${escape(targetLanguage)}</LanguageISO>
             |</ComicInfo>
-        """.trimMargin()
+            """.trimMargin()
     }
 
     private suspend fun translateBitmap(
@@ -269,10 +285,8 @@ class ChapterTranslator(
         var layout = buildLayout(block.text, fontSize, textWidth)
         while (
             fontSize > pageWidth * MIN_FONT_FRACTION &&
-            (
-                layout.height + paddingY * 2 * layout.lineCount > maxHeight ||
-                    (0 until layout.lineCount).any { layout.getLineWidth(it) > textWidth }
-                )
+            (layout.height + paddingY * 2 * layout.lineCount > maxHeight ||
+                (0 until layout.lineCount).any { layout.getLineWidth(it) > textWidth })
         ) {
             fontSize *= 0.9f
             layout = buildLayout(block.text, fontSize, textWidth)
@@ -337,7 +351,6 @@ class ChapterTranslator(
         private const val COVER_FILE = "cover.jpg"
         private const val PAGE_PACE_MS = 1_200L
         private const val PREVIOUS_CONTEXT_PAGES = 2
-        private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "avif")
         private const val MAX_FONT_FRACTION = 0.04f
         private const val MIN_FONT_FRACTION = 0.012f
         private const val PILL_PADDING_X_FRACTION = 0.012f

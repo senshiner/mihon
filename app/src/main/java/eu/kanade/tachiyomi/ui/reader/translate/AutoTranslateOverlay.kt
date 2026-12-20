@@ -187,11 +187,11 @@ private fun measureLines(
 
 // Shared with the chapter renderer so both look the same.
 internal const val PILL_ALPHA = 0.98f
-internal const val WIDTH_GROWTH = 2.5f
-internal const val MIN_WIDTH_FRACTION = 0.45f
-internal const val MAX_WIDTH_FRACTION = 0.92f
+internal const val WIDTH_GROWTH = 1.6f
+internal const val MIN_WIDTH_FRACTION = 0.30f
+internal const val MAX_WIDTH_FRACTION = 0.80f
 internal const val HEIGHT_GROWTH = 2f
-internal const val FONT_LINE_RATIO = 0.8f
+internal const val FONT_LINE_RATIO = 0.7f
 internal const val LINE_HEIGHT_RATIO = 1.05f
 
 private val PILL_PADDING_X = 6.dp
