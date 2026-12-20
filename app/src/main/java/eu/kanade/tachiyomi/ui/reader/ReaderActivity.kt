@@ -104,7 +104,6 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.ui.reader.translate.AutoTranslateController
 import eu.kanade.tachiyomi.ui.reader.translate.AutoTranslateOverlay
-import eu.kanade.tachiyomi.ui.reader.translate.ChapterTranslator
 import eu.kanade.tachiyomi.ui.reader.translate.TranslatedBlock
 import eu.kanade.tachiyomi.ui.reader.viewer.LocalPageColorFilter
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
@@ -118,10 +117,8 @@ import eu.kanade.tachiyomi.util.system.startActivityOrToast
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.setComposeContent
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -138,7 +135,6 @@ import tachiyomi.core.common.Constants
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
-import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.util.collectAsState
@@ -162,7 +158,6 @@ class ReaderActivity : BaseActivity() {
 
     @Inject private lateinit var preferences: BasePreferences
 
-    @Inject private lateinit var storageManager: StorageManager
 
     val viewModel by viewModels<ReaderViewModel> { graph.viewModelFactory }
     val settingsViewModel by viewModels<ReaderSettingsViewModel> {
@@ -232,8 +227,6 @@ class ReaderActivity : BaseActivity() {
             val autoTranslateController = remember { AutoTranslateController() }
             var translatedBlocks by remember { mutableStateOf<List<TranslatedBlock>>(emptyList()) }
             var isTranslating by remember { mutableStateOf(false) }
-            var chapterTranslateJob by remember { mutableStateOf<Job?>(null) }
-            var chapterTranslateProgress by remember { mutableStateOf("") }
             val translateScope = rememberCoroutineScope()
             // The overlay matches the captured visible area, so a page change invalidates it.
             LaunchedEffect(state.currentPage, state.currentChapter?.chapter?.id) {
@@ -341,69 +334,6 @@ class ReaderActivity : BaseActivity() {
                 }
 
                 if (state.menuVisible) {
-                    Button(
-                        onClick = {
-                            val running = chapterTranslateJob
-                            if (running != null) {
-                                running.cancel()
-                            } else {
-                                val chapter = state.currentChapter
-                                val pages = chapter?.pages
-                                val loader = chapter?.pageLoader
-                                if (chapter == null || pages.isNullOrEmpty() || loader == null) {
-                                    toast("Chapter is not ready yet")
-                                } else {
-                                    val mangaTitle = state.manga?.title ?: "manga"
-                                    val outputDir = java.io.File(
-                                        getExternalFilesDir(null),
-                                        "MihonTranslated/" +
-                                            ChapterTranslator.sanitize(mangaTitle) + "/" +
-                                            ChapterTranslator.sanitize(chapter.chapter.name),
-                                    )
-                                    chapterTranslateProgress = "0/${pages.size}"
-                                    chapterTranslateJob = translateScope.launch {
-                                        try {
-                                            val savedTo = ChapterTranslator().translateChapter(
-                                                pages = pages,
-                                                pageLoader = loader,
-                                                outputDir = outputDir,
-                                                mangaTitle = mangaTitle,
-                                                chapterName = chapter.chapter.name,
-                                                localSourceDir = runCatching {
-                                                    storageManager.getLocalSourceDirectory()
-                                                }.getOrNull(),
-                                                sourceLanguage = autoTranslateSource,
-                                                targetLanguage = autoTranslateTarget,
-                                            ) { done, total ->
-                                                chapterTranslateProgress = "$done/$total"
-                                            }
-                                            toast("Translated chapter saved to $savedTo")
-                                        } catch (e: CancellationException) {
-                                            toast("Chapter translation cancelled")
-                                            throw e
-                                        } catch (e: Exception) {
-                                            toast("Chapter translation failed: ${e.message}")
-                                        } finally {
-                                            chapterTranslateJob = null
-                                            chapterTranslateProgress = ""
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .navigationBarsPadding()
-                            .padding(end = 16.dp, bottom = 152.dp),
-                    ) {
-                        Text(
-                            if (chapterTranslateJob != null) {
-                                "Cancel chapter $chapterTranslateProgress"
-                            } else {
-                                "Download + Translate chapter"
-                            },
-                        )
-                    }
                     Button(
                         onClick = {
                             if (translatedBlocks.isNotEmpty()) {
