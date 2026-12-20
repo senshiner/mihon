@@ -3,10 +3,15 @@ package eu.kanade.presentation.reader.settings
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
@@ -213,4 +218,15 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
             )
         }
     }
+
+    val autoTranslateGlossary by viewModel.preferences.autoTranslateGlossary.collectAsState()
+    OutlinedTextField(
+        value = autoTranslateGlossary,
+        onValueChange = { viewModel.preferences.autoTranslateGlossary.set(it) },
+        label = { Text(stringResource(MR.strings.pref_auto_translate_glossary)) },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        minLines = 2,
+    )
 }
