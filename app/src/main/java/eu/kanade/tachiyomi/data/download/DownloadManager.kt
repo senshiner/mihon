@@ -8,6 +8,7 @@ import dev.zacsweers.metro.SingleIn
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.ui.reader.translate.ChapterTranslateManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
@@ -51,6 +52,7 @@ class DownloadManager(
     private val downloadPreferences: DownloadPreferences,
     private val downloader: Downloader,
     private val pendingDeleter: DownloadPendingDeleter,
+    private val chapterTranslateManager: ChapterTranslateManager,
 ) {
 
     val queueState
@@ -140,7 +142,22 @@ class DownloadManager(
      * @param autoStart whether to start the downloader after enqueing the chapters.
      */
     suspend fun downloadChapters(manga: Manga, chapters: List<Chapter>, autoStart: Boolean = true) {
-        if (downloader.queueChapters(manga, chapters, autoStart)) {
+        val shouldStart = downloader.queueChapters(manga, chapters, autoStart)
+        // Downloading a chapter also translates it, so it is already
+        // translated when opened. The stock download itself is untouched.
+        val source = sourceManager.get(manga.source)
+        if (source != null) {
+            chapters.forEach { chapter ->
+                chapterTranslateManager.translateAfterDownload(
+                    manga = manga,
+                    chapter = chapter,
+                    download = getQueuedDownloadOrNull(chapter.id),
+                ) {
+                    provider.findChapterDir(chapter.name, chapter.scanlator, chapter.url, manga.title, source)
+                }
+            }
+        }
+        if (shouldStart) {
             startDownloads()
         }
     }
@@ -252,6 +269,7 @@ class DownloadManager(
     }
 
     suspend fun cancelQueuedDownloads(downloads: List<Download>) {
+        downloads.forEach { chapterTranslateManager.cancel(it.chapter.id) }
         downloader.dequeue(downloads.map { it.chapter })
     }
 
