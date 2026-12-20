@@ -226,7 +226,7 @@ class ChapterTranslator(
             (
                 layout.height + paddingY * 2 * layout.lineCount > maxHeight ||
                     (0 until layout.lineCount).any { layout.getLineWidth(it) > textWidth }
-            )
+                )
         ) {
             fontSize *= 0.9f
             layout = buildLayout(block.text, fontSize, textWidth)
