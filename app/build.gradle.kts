@@ -286,11 +286,12 @@ dependencies {
     implementation(libs.metrox.viewmodel)
     implementation(libs.metrox.viewmodel.compose)
 
-    // On-device OCR for auto translate
+    // On-device OCR and translation for auto translate
     implementation(libs.mlkit.text.recognition)
     implementation(libs.mlkit.text.recognition.chinese)
     implementation(libs.mlkit.text.recognition.japanese)
     implementation(libs.mlkit.text.recognition.korean)
+    implementation(libs.mlkit.translate)
 
     // Image loading
     implementation(libs.bundles.coil)
