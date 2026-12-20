@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -21,6 +22,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
@@ -40,7 +42,7 @@ data class TranslatedBlock(
 
 /**
  * Draws translated text over the page at the OCR block positions, as small
- * semi-transparent pill labels, one per wrapped line, like Google Lens.
+ * opaque pill labels, one per wrapped line, like Google Lens.
  * Coordinates are fractions of the captured bitmap, so the overlay follows
  * the current window size; it is cleared on page change because zooming or
  * scrolling invalidates it.
@@ -58,20 +60,28 @@ fun AutoTranslateOverlay(
         val paddingXPx = with(density) { PILL_PADDING_X.toPx() }
         val paddingYPx = with(density) { PILL_PADDING_Y.toPx() }
         blocks.forEach { block ->
-            // Wrap a little wider than the original block, with a floor so
-            // narrow vertical-text bubbles still get readable lines.
+            val blockWidthPx = block.width * screenWidthPx
+            val blockHeightPx = block.height * screenHeightPx
+            // Wrap up to twice as wide as the original block, with a floor so
+            // narrow vertical-text bubbles still get readable lines. Wider
+            // lines mean fewer, cleaner breaks and no clipped long words.
             val wrapWidthPx = min(
                 screenWidthPx * MAX_WIDTH_FRACTION,
-                max(block.width * screenWidthPx * WIDTH_GROWTH, screenWidthPx * MIN_WIDTH_FRACTION),
+                max(blockWidthPx * WIDTH_GROWTH, screenWidthPx * MIN_WIDTH_FRACTION),
             )
-            val maxHeightPx = max(block.height * screenHeightPx * HEIGHT_GROWTH, screenHeightPx * 0.35f)
+            val maxHeightPx = max(blockHeightPx * HEIGHT_GROWTH, screenHeightPx * 0.4f)
             val layout = remember(block.text, wrapWidthPx, maxHeightPx, block.lineHeight) {
-                // Start near the original line height, shrink only when the
-                // wrapped labels would cover much more than the block did.
+                // Start near the original line height, then shrink until the
+                // whole text fits the height budget and every line fits the
+                // wrap width, so no word is ever clipped.
                 var fontSizePx = (block.lineHeight * screenHeightPx * FONT_LINE_RATIO)
                     .coerceIn(with(density) { MIN_FONT_SIZE.toPx() }, with(density) { MAX_FONT_SIZE.toPx() })
                 var measured = measureLines(textMeasurer, density, block.text, fontSizePx, wrapWidthPx, paddingXPx)
-                while (measured.size.height > maxHeightPx && fontSizePx > with(density) { MIN_FONT_SIZE.toPx() }) {
+                while (
+                    fontSizePx > with(density) { MIN_FONT_SIZE.toPx() } &&
+                    (stackHeightPx(measured, paddingYPx) > maxHeightPx ||
+                        widestLinePx(measured) > wrapWidthPx - paddingXPx * 2)
+                ) {
                     fontSizePx *= 0.9f
                     measured = measureLines(textMeasurer, density, block.text, fontSizePx, wrapWidthPx, paddingXPx)
                 }
@@ -79,12 +89,28 @@ fun AutoTranslateOverlay(
             }
             val (fontSizePx, measured) = layout
             val centerXPx = (block.left + block.width / 2f) * screenWidthPx
-            var lineTopPx = min(block.top * screenHeightPx, screenHeightPx - measured.size.height)
+            val centerYPx = (block.top + block.height / 2f) * screenHeightPx
+            // The pill stack covers at least the original block, centered on
+            // it, so the source lettering does not show around the labels.
+            val stackHeightTotalPx = max(stackHeightPx(measured, paddingYPx), blockHeightPx)
+            val extraPerPillPx = (stackHeightTotalPx - stackHeightPx(measured, paddingYPx)) / measured.lineCount
+            val minPillWidthPx = min(blockWidthPx, screenWidthPx * MAX_WIDTH_FRACTION)
+            var lineTopPx = min(centerYPx - stackHeightTotalPx / 2f, screenHeightPx - stackHeightTotalPx)
                 .coerceAtLeast(0f)
             for (line in 0 until measured.lineCount) {
-                val lineWidthPx = measured.getLineRight(line) - measured.getLineLeft(line)
-                val pillWidthPx = lineWidthPx + paddingXPx * 2
-                val pillHeightPx = measured.getLineBottom(line) - measured.getLineTop(line) + paddingYPx * 2
+                val lineText = measured.layoutInput.text.substring(
+                    measured.getLineStart(line),
+                    measured.getLineEnd(line),
+                ).trim()
+                if (lineText.isEmpty()) continue
+                // Safety margin plus rounding up: re-measuring the trimmed
+                // line in the pill must never shave off its last letter.
+                val pillWidthPx = max(
+                    measured.getLineWidth(line) + paddingXPx * 2 + with(density) { 2.dp.toPx() },
+                    minPillWidthPx,
+                )
+                val pillHeightPx = measured.getLineBottom(line) - measured.getLineTop(line) +
+                    paddingYPx * 2 + extraPerPillPx
                 val pillLeftPx = min(centerXPx - pillWidthPx / 2f, screenWidthPx - pillWidthPx)
                     .coerceAtLeast(0f)
                 Box(
@@ -94,21 +120,20 @@ fun AutoTranslateOverlay(
                             y = with(density) { lineTopPx.toDp() },
                         )
                         .size(
-                            width = with(density) { pillWidthPx.toDp() },
-                            height = with(density) { pillHeightPx.toDp() },
+                            width = with(density) { ceil(pillWidthPx).toDp() },
+                            height = with(density) { ceil(pillHeightPx).toDp() },
                         )
                         .background(Color.White.copy(alpha = PILL_ALPHA), RoundedCornerShape(percent = 50))
                         .padding(horizontal = PILL_PADDING_X, vertical = PILL_PADDING_Y),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = measured.layoutInput.text.substring(
-                            measured.getLineStart(line),
-                            measured.getLineEnd(line),
-                        ).trim(),
+                        text = lineText,
                         color = Color.Black,
                         fontSize = with(density) { fontSizePx.toSp() },
                         lineHeight = with(density) { (fontSizePx * LINE_HEIGHT_RATIO).toSp() },
                         maxLines = 1,
+                        softWrap = false,
                     )
                 }
                 lineTopPx += pillHeightPx
@@ -116,6 +141,16 @@ fun AutoTranslateOverlay(
         }
     }
 }
+
+private fun stackHeightPx(
+    measured: androidx.compose.ui.text.TextLayoutResult,
+    paddingYPx: Float,
+): Float = (0 until measured.lineCount).sumOf { line ->
+    (measured.getLineBottom(line) - measured.getLineTop(line) + paddingYPx * 2).toDouble()
+}.toFloat()
+
+private fun widestLinePx(measured: androidx.compose.ui.text.TextLayoutResult): Float =
+    (0 until measured.lineCount).maxOfOrNull { measured.getLineWidth(it) } ?: 0f
 
 private fun measureLines(
     textMeasurer: TextMeasurer,
@@ -134,17 +169,17 @@ private fun measureLines(
 )
 
 // Shared with the chapter renderer so both look the same.
-internal const val PILL_ALPHA = 0.88f
-internal const val WIDTH_GROWTH = 1.2f
-internal const val MIN_WIDTH_FRACTION = 0.24f
-internal const val MAX_WIDTH_FRACTION = 0.9f
-internal const val HEIGHT_GROWTH = 1.6f
+internal const val PILL_ALPHA = 0.98f
+internal const val WIDTH_GROWTH = 2f
+internal const val MIN_WIDTH_FRACTION = 0.32f
+internal const val MAX_WIDTH_FRACTION = 0.92f
+internal const val HEIGHT_GROWTH = 2f
 internal const val FONT_LINE_RATIO = 0.8f
-internal const val LINE_HEIGHT_RATIO = 1.1f
+internal const val LINE_HEIGHT_RATIO = 1.05f
 
 private val PILL_PADDING_X = 6.dp
 private val PILL_PADDING_Y = 1.dp
-private val MIN_FONT_SIZE = 10.dp
+private val MIN_FONT_SIZE = 7.dp
 private val MAX_FONT_SIZE = 18.dp
 
 /** Converts OCR blocks on [bitmap] plus their translations into overlay blocks. */

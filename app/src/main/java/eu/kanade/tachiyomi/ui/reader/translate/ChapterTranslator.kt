@@ -173,7 +173,7 @@ class ChapterTranslator(
             |  <Translator>Auto translate</Translator>
             |  <LanguageISO>${escape(targetLanguage)}</LanguageISO>
             |</ComicInfo>
-        """.trimMargin()
+            """.trimMargin()
     }
 
     private suspend fun translateBitmap(
@@ -201,23 +201,31 @@ class ChapterTranslator(
 
     /**
      * Same small pill labels as the live overlay, drawn into the image: one
-     * semi-transparent rounded label per wrapped line, sized close to the
+     * opaque rounded label per wrapped line, sized close to the
      * original lettering instead of one big box over the whole bubble.
      */
     private fun drawBlock(canvas: Canvas, block: TranslatedBlock, pageWidth: Int, pageHeight: Int) {
+        val blockWidth = block.width * pageWidth
+        val blockHeight = block.height * pageHeight
         val wrapWidth = min(
             pageWidth * MAX_WIDTH_FRACTION,
-            max(block.width * pageWidth * WIDTH_GROWTH, pageWidth * MIN_WIDTH_FRACTION),
+            max(blockWidth * WIDTH_GROWTH, pageWidth * MIN_WIDTH_FRACTION),
         )
-        val maxHeight = max(block.height * pageHeight * HEIGHT_GROWTH, pageHeight * 0.35f)
+        val maxHeight = max(blockHeight * HEIGHT_GROWTH, pageHeight * 0.4f)
         val paddingX = pageWidth * PILL_PADDING_X_FRACTION
         val paddingY = pageWidth * PILL_PADDING_Y_FRACTION
         val textWidth = (wrapWidth - paddingX * 2).toInt().coerceAtLeast(1)
 
+        // Shrink until the whole text fits the height budget and every line
+        // fits the wrap width, so no word is ever clipped.
         var fontSize = (block.lineHeight * pageHeight * FONT_LINE_RATIO)
             .coerceIn(pageWidth * MIN_FONT_FRACTION, pageWidth * MAX_FONT_FRACTION)
         var layout = buildLayout(block.text, fontSize, textWidth)
-        while (layout.height > maxHeight && fontSize > pageWidth * MIN_FONT_FRACTION) {
+        while (
+            fontSize > pageWidth * MIN_FONT_FRACTION &&
+            (layout.height + paddingY * 2 * layout.lineCount > maxHeight ||
+                (0 until layout.lineCount).any { layout.getLineWidth(it) > textWidth })
+        ) {
             fontSize *= 0.9f
             layout = buildLayout(block.text, fontSize, textWidth)
         }
@@ -230,21 +238,37 @@ class ChapterTranslator(
             color = Color.BLACK
             textSize = fontSize
         }
-        val centerX = (block.left + block.width / 2f) * pageWidth
-        var lineTop = min(block.top * pageHeight, pageHeight - layout.height.toFloat())
-            .coerceAtLeast(0f)
-        for (line in 0 until layout.lineCount) {
+        val lines = (0 until layout.lineCount).mapNotNull { line ->
             val lineText = block.text.substring(layout.getLineStart(line), layout.getLineEnd(line)).trim()
-            if (lineText.isEmpty()) continue
-            val lineHeight = (layout.getLineBottom(line) - layout.getLineTop(line)).toFloat()
-            val pillWidth = textPaint.measureText(lineText) + paddingX * 2
-            val pillHeight = lineHeight + paddingY * 2
+            if (lineText.isEmpty()) {
+                null
+            } else {
+                lineText to (layout.getLineBottom(line) - layout.getLineTop(line)).toFloat()
+            }
+        }
+        if (lines.isEmpty()) return
+        // The pill stack covers at least the original block, centered on it,
+        // so the source lettering does not show around the labels.
+        val measuredStackHeight = lines.sumOf { (_, lineHeight) ->
+            (lineHeight + paddingY * 2).toDouble()
+        }.toFloat()
+        val stackHeight = max(measuredStackHeight, blockHeight)
+        val extraPerPill = (stackHeight - measuredStackHeight) / lines.size
+        val minPillWidth = min(blockWidth, pageWidth * MAX_WIDTH_FRACTION)
+        val centerX = (block.left + block.width / 2f) * pageWidth
+        val centerY = (block.top + block.height / 2f) * pageHeight
+        var lineTop = min(centerY - stackHeight / 2f, pageHeight - stackHeight).coerceAtLeast(0f)
+        for ((lineText, lineHeight) in lines) {
+            val pillWidth = max(textPaint.measureText(lineText) + paddingX * 2, minPillWidth)
+            val pillHeight = lineHeight + paddingY * 2 + extraPerPill
             val pillLeft = min(centerX - pillWidth / 2f, pageWidth - pillWidth).coerceAtLeast(0f)
             val rect = RectF(pillLeft, lineTop, pillLeft + pillWidth, lineTop + pillHeight)
             val radius = pillHeight / 2f
             canvas.drawRoundRect(rect, radius, radius, pillPaint)
-            val baseline = lineTop + paddingY + (layout.getLineBaseline(line) - layout.getLineTop(line))
-            canvas.drawText(lineText, pillLeft + paddingX, baseline, textPaint)
+            val metrics = textPaint.fontMetrics
+            val baseline = lineTop + pillHeight / 2f - (metrics.ascent + metrics.descent) / 2f
+            val textLeft = pillLeft + (pillWidth - textPaint.measureText(lineText)) / 2f
+            canvas.drawText(lineText, textLeft, baseline, textPaint)
             lineTop += pillHeight
         }
     }
@@ -266,7 +290,7 @@ class ChapterTranslator(
         private const val PAGE_PACE_MS = 1_200L
         private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "avif")
         private const val MAX_FONT_FRACTION = 0.04f
-        private const val MIN_FONT_FRACTION = 0.02f
+        private const val MIN_FONT_FRACTION = 0.012f
         private const val PILL_PADDING_X_FRACTION = 0.012f
         private const val PILL_PADDING_Y_FRACTION = 0.002f
 
