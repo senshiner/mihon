@@ -79,8 +79,10 @@ fun AutoTranslateOverlay(
                 var measured = measureLines(textMeasurer, density, block.text, fontSizePx, wrapWidthPx, paddingXPx)
                 while (
                     fontSizePx > with(density) { MIN_FONT_SIZE.toPx() } &&
-                    (stackHeightPx(measured, paddingYPx) > maxHeightPx ||
-                        widestLinePx(measured) > wrapWidthPx - paddingXPx * 2)
+                    (
+                        stackHeightPx(measured, paddingYPx) > maxHeightPx ||
+                            widestLinePx(measured) > wrapWidthPx - paddingXPx * 2
+                    )
                 ) {
                     fontSizePx *= 0.9f
                     measured = measureLines(textMeasurer, density, block.text, fontSizePx, wrapWidthPx, paddingXPx)
