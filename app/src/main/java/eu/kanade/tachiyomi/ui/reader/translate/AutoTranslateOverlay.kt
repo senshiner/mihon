@@ -22,6 +22,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -79,10 +80,8 @@ fun AutoTranslateOverlay(
                 var measured = measureLines(textMeasurer, density, block.text, fontSizePx, wrapWidthPx, paddingXPx)
                 while (
                     fontSizePx > with(density) { MIN_FONT_SIZE.toPx() } &&
-                    (
-                        stackHeightPx(measured, paddingYPx) > maxHeightPx ||
-                            widestLinePx(measured) > wrapWidthPx - paddingXPx * 2
-                        )
+                    (stackHeightPx(measured, paddingYPx) > maxHeightPx ||
+                        widestLinePx(measured) > wrapWidthPx - paddingXPx * 2)
                 ) {
                     fontSizePx *= 0.9f
                     measured = measureLines(textMeasurer, density, block.text, fontSizePx, wrapWidthPx, paddingXPx)
@@ -109,7 +108,7 @@ fun AutoTranslateOverlay(
                 // line in the pill must never shave off its last letter.
                 val lineWidthPx: Float = measured.getLineRight(line) - measured.getLineLeft(line)
                 val pillWidthPx = max(
-                    lineWidthPx + paddingXPx * 2 + with(density) { 2.dp.toPx() },
+                    lineWidthPx + paddingXPx * 2 + with(density) { 8.dp.toPx() },
                     minPillWidthPx,
                 )
                 val pillHeightPx = measured.getLineBottom(line) - measured.getLineTop(line) +
@@ -133,8 +132,14 @@ fun AutoTranslateOverlay(
                     Text(
                         text = lineText,
                         color = Color.Black,
-                        fontSize = with(density) { fontSizePx.toSp() },
-                        lineHeight = with(density) { (fontSizePx * LINE_HEIGHT_RATIO).toSp() },
+                        // Must match measureLines exactly: the Material default
+                        // style is wider (letter spacing), which clipped the
+                        // last letters inside the fixed-size pill.
+                        style = TextStyle(
+                            fontSize = with(density) { fontSizePx.toSp() },
+                            lineHeight = with(density) { (fontSizePx * LINE_HEIGHT_RATIO).toSp() },
+                            letterSpacing = 0.sp,
+                        ),
                         maxLines = 1,
                         softWrap = false,
                     )
@@ -173,14 +178,15 @@ private fun measureLines(
     style = TextStyle(
         fontSize = with(density) { fontSizePx.toSp() },
         lineHeight = with(density) { (fontSizePx * LINE_HEIGHT_RATIO).toSp() },
+        letterSpacing = 0.sp,
     ),
     constraints = Constraints(maxWidth = (wrapWidthPx - paddingXPx * 2).toInt().coerceAtLeast(1)),
 )
 
 // Shared with the chapter renderer so both look the same.
 internal const val PILL_ALPHA = 0.98f
-internal const val WIDTH_GROWTH = 2f
-internal const val MIN_WIDTH_FRACTION = 0.32f
+internal const val WIDTH_GROWTH = 2.5f
+internal const val MIN_WIDTH_FRACTION = 0.45f
 internal const val MAX_WIDTH_FRACTION = 0.92f
 internal const val HEIGHT_GROWTH = 2f
 internal const val FONT_LINE_RATIO = 0.8f
@@ -188,7 +194,7 @@ internal const val LINE_HEIGHT_RATIO = 1.05f
 
 private val PILL_PADDING_X = 6.dp
 private val PILL_PADDING_Y = 1.dp
-private val MIN_FONT_SIZE = 7.dp
+private val MIN_FONT_SIZE = 6.dp
 private val MAX_FONT_SIZE = 18.dp
 
 /** Converts OCR blocks on [bitmap] plus their translations into overlay blocks. */
