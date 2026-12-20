@@ -103,8 +103,8 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.ui.reader.translate.AutoTranslateController
-import eu.kanade.tachiyomi.ui.reader.translate.AutoTranslateOverlay
 import eu.kanade.tachiyomi.ui.reader.translate.ChapterTranslator
+import eu.kanade.tachiyomi.ui.reader.translate.AutoTranslateOverlay
 import eu.kanade.tachiyomi.ui.reader.translate.TranslatedBlock
 import eu.kanade.tachiyomi.ui.reader.viewer.LocalPageColorFilter
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
@@ -118,10 +118,8 @@ import eu.kanade.tachiyomi.util.system.startActivityOrToast
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.setComposeContent
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -130,6 +128,8 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import logcat.LogPriority
 import mihon.app.di.AppGraph
@@ -138,6 +138,7 @@ import tachiyomi.core.common.Constants
 import tachiyomi.core.common.i18n.pluralStringResource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.util.collectAsState
@@ -160,6 +161,8 @@ class ReaderActivity : BaseActivity() {
     @Inject private lateinit var readerPreferences: ReaderPreferences
 
     @Inject private lateinit var preferences: BasePreferences
+
+    @Inject private lateinit var storageManager: StorageManager
 
     val viewModel by viewModels<ReaderViewModel> { graph.viewModelFactory }
     val settingsViewModel by viewModels<ReaderSettingsViewModel> {
@@ -360,16 +363,21 @@ class ReaderActivity : BaseActivity() {
                                     chapterTranslateProgress = "0/${pages.size}"
                                     chapterTranslateJob = translateScope.launch {
                                         try {
-                                            ChapterTranslator().translateChapter(
+                                            val savedTo = ChapterTranslator().translateChapter(
                                                 pages = pages,
                                                 pageLoader = loader,
                                                 outputDir = outputDir,
+                                                mangaTitle = mangaTitle,
+                                                chapterName = chapter.chapter.name,
+                                                localSourceDir = runCatching {
+                                                    storageManager.getLocalSourceDirectory()
+                                                }.getOrNull(),
                                                 sourceLanguage = autoTranslateSource,
                                                 targetLanguage = autoTranslateTarget,
                                             ) { done, total ->
                                                 chapterTranslateProgress = "$done/$total"
                                             }
-                                            toast("Translated chapter saved to $outputDir")
+                                            toast("Translated chapter saved to $savedTo")
                                         } catch (e: CancellationException) {
                                             toast("Chapter translation cancelled")
                                             throw e
