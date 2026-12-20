@@ -1,0 +1,38 @@
+name: Publish Auto Translate v9
+on:
+  push:
+    branches:
+      - feat/auto-translate-bing
+    paths:
+      - '.github/workflows/publish-v9.yml'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download APK artifact from Build & Test run 54
+        uses: actions/download-artifact@v4
+        with:
+          name: arm64-v8a-58b9d0ed97889628a45320356ac66c0640536599
+          run-id: 50610308759
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifact
+      - name: Rename APK
+        run: |
+          ls -R artifact
+          cp "$(find artifact -name '*.apk' | head -1)" mihon-auto-translate-v9.apk
+          sha256sum mihon-auto-translate-v9.apk
+      - name: Create prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create auto-translate-v9 mihon-auto-translate-v9.apk \
+            --repo senshiner/mihon \
+            --target feat/auto-translate-bing \
+            --title "Mihon Auto Translate v9" \
+            --notes "Fix chapter download translation image discovery and shrink translation labels." \
+            --prerelease
