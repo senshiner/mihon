@@ -12,6 +12,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 ### Added
+- Auto translate now keeps names consistent with a per-series glossary (editable in reader settings, names also collected automatically) and carries dialogue context across pages when translating a downloaded chapter
 - Downloading a chapter now also translates it automatically and saves the translated copy, with small labels covering the original text, to the local source, ready to read offline
 - Add auto translate in the reader: recognize page text on-device and overlay the translation in small labels covering the original text (free online translation, Google, DeepL, Bing and offline on-device translation as fallbacks for each other), with source and target languages chosen in the reader settings (Indonesian by default). A whole page is translated together in reading order, so words are understood in the context of the conversation around them
 - Add experimental high quality reader renderer (Settings → Advanced → Use high quality renderer) with better image scaling, page transition animations, dual page view and display cutout handling ([@wwww-wwww](https://github.com/wwww-wwww)) ([#3388](https://github.com/mihonapp/mihon/pull/3388))
@@ -43,6 +44,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Show a thumbnail next to each chapter when the source provides one, which can be turned on per entry in the chapter settings' Display tab ([@AntsyLich](https://github.com/AntsyLich), [@Secozzi](https://github.com/Secozzi)) ([#4260](https://github.com/mihonapp/mihon/pull/4260))
 
 ### Changed
+- Start in long strip reading mode by default on fresh installs
 - Use a new decoder for images Android can't decode itself, like AVIF, JPEG XL and HEIF, and support JPEG 2000 images ([@wwww-wwww](https://github.com/wwww-wwww)) ([#3786](https://github.com/mihonapp/mihon/pull/3786))
 - Keep online chapters cached for a day instead of up to a size limit ([@AntsyLich](https://github.com/AntsyLich))
 - Apply the reader's grayscale and inverted colors to pages only, not to transition, loading and error pages ([@AntsyLich](https://github.com/AntsyLich))
