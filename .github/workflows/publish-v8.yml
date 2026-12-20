@@ -1,6 +1,10 @@
 name: Publish Auto Translate v8
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - feat/auto-translate-bing
+    paths:
+      - '.github/workflows/publish-v8.yml'
 
 permissions:
   contents: write
