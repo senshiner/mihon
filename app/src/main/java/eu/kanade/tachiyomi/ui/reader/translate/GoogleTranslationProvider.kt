@@ -77,24 +77,38 @@ class GoogleTranslationProvider(
             .build()
 
         val responseBody = requestMutex.withLock {
-            val wait = MIN_REQUEST_GAP_MS - (System.currentTimeMillis() - lastRequestAt)
-            if (wait > 0) delay(wait)
-            lastRequestAt = System.currentTimeMillis()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw IOException("Google translation failed: HTTP ${response.code}")
-                }
-                response.body.string()
-            }
+            executeWithBackoff(request)
         }
 
         val translated = parseResponse(responseBody)
             ?: throw IOException("Google translation returned an unexpected response")
-        val parts = translated.split(SEPARATOR).map { it.trim() }
+        val parts = translated.split(SEPARATOR_PATTERN).map { it.trim() }
         if (parts.size != texts.size && texts.size > 1) {
             return texts.map { translateChunk(listOf(it), sourceLanguage, targetLanguage).first() }
         }
         return parts
+    }
+
+    /** One retry after a pause when rate-limited; a second 429 fails over. */
+    private suspend fun executeWithBackoff(request: Request): String {
+        var attempt = 0
+        while (true) {
+            val wait = MIN_REQUEST_GAP_MS - (System.currentTimeMillis() - lastRequestAt)
+            if (wait > 0) delay(wait)
+            lastRequestAt = System.currentTimeMillis()
+            val (code, body) = client.newCall(request).execute().use { response ->
+                response.code to response.body.string()
+            }
+            if (code == HTTP_TOO_MANY_REQUESTS && attempt == 0) {
+                attempt++
+                delay(RATE_LIMIT_BACKOFF_MS)
+                continue
+            }
+            if (code !in 200..299) {
+                throw IOException("Google translation failed: HTTP $code")
+            }
+            return body
+        }
     }
 
     /** Response is a nested array: `[[["translated","source",...],...],...]`. */
@@ -120,8 +134,13 @@ class GoogleTranslationProvider(
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) " +
                 "Chrome/120.0.0.0 Mobile Safari/537.36"
-        private const val SEPARATOR = "\n"
-        private const val MAX_CHARS_PER_REQUEST = 1500
+        // A unique marker survives translation better than a plain newline, which
+        // Google often eats, forcing one request per block.
+        private const val SEPARATOR = "\n@@@\n"
+        private val SEPARATOR_PATTERN = Regex("\\s*@@@\\s*")
+        private const val MAX_CHARS_PER_REQUEST = 1800
         private const val MIN_REQUEST_GAP_MS = 350L
+        private const val RATE_LIMIT_BACKOFF_MS = 2000L
+        private const val HTTP_TOO_MANY_REQUESTS = 429
     }
 }

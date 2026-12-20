@@ -3,13 +3,16 @@ package eu.kanade.tachiyomi.ui.reader.translate
 import java.io.IOException
 
 /**
- * Google is the primary provider because its free endpoint answers reliably;
- * Bing only runs when Google fails, since Bing rejects many non-browser
- * clients. If both fail, both reasons are reported for diagnosis.
+ * Free endpoints rate-limit without warning, so providers are tried in order
+ * until one answers: Google first, then DeepL, then Bing, which rejects many
+ * non-browser clients. If all fail, every reason is reported for diagnosis.
  */
 class FallbackTranslationProvider(
-    private val primary: TranslationProvider = GoogleTranslationProvider(),
-    private val fallback: TranslationProvider = BingTranslationProvider(),
+    private val providers: List<TranslationProvider> = listOf(
+        GoogleTranslationProvider(),
+        DeepLTranslationProvider(),
+        BingTranslationProvider(),
+    ),
 ) : TranslationProvider {
 
     override suspend fun translate(
@@ -17,16 +20,14 @@ class FallbackTranslationProvider(
         sourceLanguage: String,
         targetLanguage: String,
     ): List<String> {
-        return try {
-            primary.translate(texts, sourceLanguage, targetLanguage)
-        } catch (primaryError: IOException) {
+        val failures = mutableListOf<String>()
+        for (provider in providers) {
             try {
-                fallback.translate(texts, sourceLanguage, targetLanguage)
-            } catch (fallbackError: IOException) {
-                throw IOException(
-                    "${primaryError.message}; fallback also failed: ${fallbackError.message}",
-                )
+                return provider.translate(texts, sourceLanguage, targetLanguage)
+            } catch (error: IOException) {
+                failures += error.message ?: "translation failed"
             }
         }
+        throw IOException(failures.joinToString("; fallback also failed: "))
     }
 }
