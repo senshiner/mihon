@@ -1,0 +1,34 @@
+name: Publish Auto Translate v8
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download APK artifact from Build & Test run 49
+        uses: actions/download-artifact@v4
+        with:
+          name: arm64-v8a-208ae26a4caa4e546b0606798b73076f96a9f790
+          run-id: 50591105623
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: artifact
+      - name: Rename APK
+        run: |
+          ls -R artifact
+          cp "$(find artifact -name '*.apk' | head -1)" mihon-auto-translate-v8.apk
+          sha256sum mihon-auto-translate-v8.apk
+      - name: Create prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create auto-translate-v8 mihon-auto-translate-v8.apk \
+            --repo senshiner/mihon \
+            --target feat/auto-translate-bing \
+            --title "Mihon Auto Translate v8" \
+            --notes "Fix clipped translation labels and reset target language to Indonesian." \
+            --prerelease
