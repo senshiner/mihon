@@ -79,10 +79,8 @@ fun AutoTranslateOverlay(
                 var measured = measureLines(textMeasurer, density, block.text, fontSizePx, wrapWidthPx, paddingXPx)
                 while (
                     fontSizePx > with(density) { MIN_FONT_SIZE.toPx() } &&
-                    (
-                        stackHeightPx(measured, paddingYPx) > maxHeightPx ||
-                            widestLinePx(measured) > wrapWidthPx - paddingXPx * 2
-                        )
+                    (stackHeightPx(measured, paddingYPx) > maxHeightPx ||
+                        widestLinePx(measured) > wrapWidthPx - paddingXPx * 2)
                 ) {
                     fontSizePx *= 0.9f
                     measured = measureLines(textMeasurer, density, block.text, fontSizePx, wrapWidthPx, paddingXPx)
@@ -107,8 +105,9 @@ fun AutoTranslateOverlay(
                 if (lineText.isEmpty()) continue
                 // Safety margin plus rounding up: re-measuring the trimmed
                 // line in the pill must never shave off its last letter.
+                val lineWidthPx: Float = measured.getLineRight(line) - measured.getLineLeft(line)
                 val pillWidthPx = max(
-                    measured.getLineWidth(line) + paddingXPx * 2 + with(density) { 2.dp.toPx() },
+                    lineWidthPx + paddingXPx * 2 + with(density) { 2.dp.toPx() },
                     minPillWidthPx,
                 )
                 val pillHeightPx = measured.getLineBottom(line) - measured.getLineTop(line) +
@@ -152,7 +151,9 @@ private fun stackHeightPx(
 }.toFloat()
 
 private fun widestLinePx(measured: androidx.compose.ui.text.TextLayoutResult): Float =
-    (0 until measured.lineCount).maxOfOrNull { measured.getLineWidth(it) } ?: 0f
+    (0 until measured.lineCount).maxOfOrNull<Float> { line: Int ->
+        measured.getLineRight(line) - measured.getLineLeft(line)
+    } ?: 0f
 
 private fun measureLines(
     textMeasurer: TextMeasurer,

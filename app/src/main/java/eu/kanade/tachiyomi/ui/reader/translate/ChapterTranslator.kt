@@ -53,6 +53,8 @@ class ChapterTranslator(
         localSourceDir: UniFile?,
         sourceLanguage: String,
         targetLanguage: String,
+        userGlossary: TranslationGlossary = TranslationGlossary(emptyMap()),
+        glossaryFile: File? = null,
         onProgress: (done: Int, total: Int) -> Unit,
     ): String = withContext(Dispatchers.IO) {
         val pageBitmaps = readPageBitmaps(chapterFile)
@@ -60,8 +62,27 @@ class ChapterTranslator(
             throw IllegalStateException("Downloaded chapter has no page images")
         }
         outputDir.mkdirs()
+        // Locked terms for this series: the user's glossary wins, then terms
+        // collected from earlier chapters, then names found on these pages.
+        val glossaryTerms = linkedMapOf<String, String>()
+        glossaryFile?.takeIf { it.isFile }?.let { file ->
+            glossaryTerms += TranslationGlossary.parse(file.readText()).toMap()
+        }
+        glossaryTerms += userGlossary.toMap()
+        val memory = mutableMapOf<String, String>()
+        val previousPages = ArrayDeque<List<String>>()
         pageBitmaps.forEachIndexed { index, bitmap ->
-            val translated = translateBitmap(bitmap, sourceLanguage, targetLanguage)
+            val translated = translateBitmap(
+                bitmap,
+                sourceLanguage,
+                targetLanguage,
+                glossaryTerms,
+                previousPages.flatten(),
+                memory,
+            ) { pageDialogue ->
+                previousPages.addLast(pageDialogue)
+                while (previousPages.size > PREVIOUS_CONTEXT_PAGES) previousPages.removeFirst()
+            }
             val file = File(outputDir, "%03d.jpg".format(index + 1))
             FileOutputStream(file).use { out ->
                 translated.compress(Bitmap.CompressFormat.JPEG, 90, out)
@@ -71,6 +92,12 @@ class ChapterTranslator(
             onProgress(index + 1, pageBitmaps.size)
             // Pace requests across the chapter; providers rate-limit bursts.
             if (index < pageBitmaps.lastIndex) delay(PAGE_PACE_MS)
+        }
+        glossaryFile?.let { file ->
+            runCatching {
+                file.parentFile?.mkdirs()
+                file.writeText(TranslationGlossary(glossaryTerms).format())
+            }
         }
         packageChapter(outputDir, mangaTitle, chapterName, localSourceDir, targetLanguage)
     }
@@ -173,19 +200,38 @@ class ChapterTranslator(
             |  <Translator>Auto translate</Translator>
             |  <LanguageISO>${escape(targetLanguage)}</LanguageISO>
             |</ComicInfo>
-        """.trimMargin()
+            """.trimMargin()
     }
 
     private suspend fun translateBitmap(
         bitmap: Bitmap,
         sourceLanguage: String,
         targetLanguage: String,
+        glossaryTerms: MutableMap<String, String>,
+        previousContext: List<String>,
+        memory: MutableMap<String, String>,
+        onDialogue: (List<String>) -> Unit,
     ): Bitmap {
         val ocrBlocks = withContext(Dispatchers.Default) {
             ocr.recognize(bitmap, sourceLanguage)
         }
+        onDialogue(
+            PageContextTranslator.readingOrder(ocrBlocks, sourceLanguage).map { it.text },
+        )
         if (ocrBlocks.isEmpty()) return bitmap
-        val translated = pageTranslator.translate(ocrBlocks, sourceLanguage, targetLanguage)
+        // Lock name-like words as they are before translating, so their
+        // spelling survives every page and, via the glossary file, chapter.
+        TranslationGlossary.collectNames(ocrBlocks.map { it.text }).forEach { name ->
+            glossaryTerms.putIfAbsent(name, name)
+        }
+        val translated = pageTranslator.translate(
+            ocrBlocks,
+            sourceLanguage,
+            targetLanguage,
+            glossary = TranslationGlossary(glossaryTerms),
+            previousContext = previousContext,
+            memory = memory,
+        )
         val blocks = toTranslatedBlocks(
             translated.map { it.first },
             translated.map { it.second },
@@ -223,10 +269,8 @@ class ChapterTranslator(
         var layout = buildLayout(block.text, fontSize, textWidth)
         while (
             fontSize > pageWidth * MIN_FONT_FRACTION &&
-            (
-                layout.height + paddingY * 2 * layout.lineCount > maxHeight ||
-                    (0 until layout.lineCount).any { layout.getLineWidth(it) > textWidth }
-                )
+            (layout.height + paddingY * 2 * layout.lineCount > maxHeight ||
+                (0 until layout.lineCount).any { layout.getLineWidth(it) > textWidth })
         ) {
             fontSize *= 0.9f
             layout = buildLayout(block.text, fontSize, textWidth)
@@ -290,6 +334,7 @@ class ChapterTranslator(
         private const val COMIC_INFO_FILE = "ComicInfo.xml"
         private const val COVER_FILE = "cover.jpg"
         private const val PAGE_PACE_MS = 1_200L
+        private const val PREVIOUS_CONTEXT_PAGES = 2
         private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "avif")
         private const val MAX_FONT_FRACTION = 0.04f
         private const val MIN_FONT_FRACTION = 0.012f

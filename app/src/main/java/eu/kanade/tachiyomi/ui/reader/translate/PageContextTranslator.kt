@@ -24,28 +24,32 @@ class PageContextTranslator(
         blocks: List<OcrBlock>,
         sourceLanguage: String,
         targetLanguage: String,
+        glossary: TranslationGlossary = TranslationGlossary(emptyMap()),
+        previousContext: List<String> = emptyList(),
+        memory: MutableMap<String, String> = mutableMapOf(),
     ): List<Pair<OcrBlock, String>> {
         if (blocks.isEmpty()) return emptyList()
         val ordered = readingOrder(blocks, sourceLanguage)
-        if (ordered.size == 1) {
-            val translation = provider.translate(
-                texts = listOf(ordered.single().text),
-                sourceLanguage = sourceLanguage,
-                targetLanguage = targetLanguage,
-            ).firstOrNull().orEmpty()
-            return listOf(ordered.single() to translation)
-        }
-
         val results = mutableListOf<Pair<OcrBlock, String>>()
         for (group in contextGroups(ordered)) {
-            val translations = translateGroupInContext(group, sourceLanguage, targetLanguage)
-                ?: provider.translate(
-                    texts = group.map { it.text },
-                    sourceLanguage = sourceLanguage,
-                    targetLanguage = targetLanguage,
-                )
+            val translations = translateGroupInContext(
+                group,
+                sourceLanguage,
+                targetLanguage,
+                glossary,
+                previousContext,
+            ) ?: provider.translate(
+                texts = group.map { glossary.protect(it.text) },
+                sourceLanguage = sourceLanguage,
+                targetLanguage = targetLanguage,
+            ).map { glossary.restore(it) }
             group.forEachIndexed { index, block ->
-                results += block to translations.getOrElse(index) { block.text }
+                // A line seen before in this chapter keeps its first
+                // translation, so repeated lines never change wording.
+                val translation = memory.getOrPut(block.text) {
+                    translations.getOrElse(index) { block.text }
+                }
+                results += block to translation
             }
         }
         return results
@@ -60,13 +64,20 @@ class PageContextTranslator(
         group: List<OcrBlock>,
         sourceLanguage: String,
         targetLanguage: String,
+        glossary: TranslationGlossary,
+        previousContext: List<String>,
     ): List<String>? {
+        // Earlier pages ride along as unnumbered context the provider reads
+        // but the parser discards, so pronouns and tone carry across pages
+        // without the context ever landing in a bubble.
+        val context = previousContext.joinToString("\n").takeLast(MAX_PREVIOUS_CONTEXT_CHARS)
         val numbered = group.mapIndexed { index, block ->
-            marker(index + 1) + "\n" + block.text
+            marker(index + 1) + "\n" + glossary.protect(block.text)
         }.joinToString("\n")
+        val request = if (context.isBlank()) numbered else context + "\n" + numbered
         val reply = try {
             provider.translate(
-                texts = listOf(numbered),
+                texts = listOf(request),
                 sourceLanguage = sourceLanguage,
                 targetLanguage = targetLanguage,
             ).firstOrNull()
@@ -75,11 +86,14 @@ class PageContextTranslator(
             // if that also fails, its error is the one worth reporting.
             return null
         } ?: return null
-        return parseNumbered(reply, group.size)
+        return parseNumbered(reply, group.size)?.map { glossary.restore(it) }
     }
 
     private fun parseNumbered(reply: String, expected: Int): List<String>? {
-        val matches = MARKER_PATTERN.findAll(reply).toList()
+        val allMatches = MARKER_PATTERN.findAll(reply).toList()
+        val firstIndex = allMatches.indexOfFirst { it.groupValues[1] == "1" }
+        if (firstIndex < 0) return null
+        val matches = allMatches.drop(firstIndex)
         if (matches.size != expected) return null
         val numbers = matches.map { it.groupValues[1].toIntOrNull() }
         if (numbers != (1..expected).toList()) return null
@@ -120,6 +134,7 @@ class PageContextTranslator(
         // Fits the strictest provider in the chain (Bing rejects long single
         // requests) while covering a typical page of dialogue in one group.
         private const val MAX_CONTEXT_CHARS = 900
+        private const val MAX_PREVIOUS_CONTEXT_CHARS = 400
         private const val MARKER_CHARS = 12
         private val MARKER_PATTERN = Regex("""@@@\s*(\d+)\s*@@@""")
 

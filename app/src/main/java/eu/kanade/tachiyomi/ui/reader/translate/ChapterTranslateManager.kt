@@ -110,6 +110,13 @@ class ChapterTranslateManager(
             localSourceDir = runCatching { storageManager.getLocalSourceDirectory() }.getOrNull(),
             sourceLanguage = readerPreferences.autoTranslateSourceLanguage.get(),
             targetLanguage = readerPreferences.autoTranslateTargetLanguage.get(),
+            userGlossary = TranslationGlossary.parse(
+                readerPreferences.autoTranslateGlossary.get(),
+            ),
+            glossaryFile = File(
+                context.filesDir,
+                "translate-glossaries/" + ChapterTranslator.sanitize(manga.title) + ".txt",
+            ),
         ) { done, total ->
             _progress.update { it + (chapter.id to "$done/$total") }
             notify(chapter, "Translating chapter $done/$total", ongoing = true, done, total)
