@@ -1,3 +1,7 @@
+## Auto Translate v7 (APK)
+[Download mihon-auto-translate-v7.apk](https://github.com/senshiner/mihon/releases/download/auto-translate-v7/mihon-auto-translate-v7.apk)
+
+
 <div align="center">
 
 <a href="https://mihon.app">
