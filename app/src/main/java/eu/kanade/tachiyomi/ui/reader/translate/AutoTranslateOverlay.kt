@@ -79,10 +79,8 @@ fun AutoTranslateOverlay(
                 var measured = measureLines(textMeasurer, density, block.text, fontSizePx, wrapWidthPx, paddingXPx)
                 while (
                     fontSizePx > with(density) { MIN_FONT_SIZE.toPx() } &&
-                    (
-                        stackHeightPx(measured, paddingYPx) > maxHeightPx ||
-                            widestLinePx(measured) > wrapWidthPx - paddingXPx * 2
-                        )
+                    (stackHeightPx(measured, paddingYPx) > maxHeightPx ||
+                        widestLinePx(measured) > wrapWidthPx - paddingXPx * 2)
                 ) {
                     fontSizePx *= 0.9f
                     measured = measureLines(textMeasurer, density, block.text, fontSizePx, wrapWidthPx, paddingXPx)
@@ -153,9 +151,13 @@ private fun stackHeightPx(
 }.toFloat()
 
 private fun widestLinePx(measured: androidx.compose.ui.text.TextLayoutResult): Float =
-    (0 until measured.lineCount).maxOfOrNull<Float> { line: Int ->
-        measured.getLineRight(line) - measured.getLineLeft(line)
-    } ?: 0f
+    if (measured.lineCount == 0) {
+        0f
+    } else {
+        (0 until measured.lineCount).maxOf { line: Int ->
+            measured.getLineRight(line) - measured.getLineLeft(line)
+        }
+    }
 
 private fun measureLines(
     textMeasurer: TextMeasurer,
