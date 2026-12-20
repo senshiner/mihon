@@ -121,7 +121,7 @@ class ReaderPreferences(
     )
 
     val autoTranslateTargetLanguage: Preference<String> = preferenceStore.getString(
-        "pref_auto_translate_target_language",
+        "pref_auto_translate_target_language_v2",
         "id",
     )
 
