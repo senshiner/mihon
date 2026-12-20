@@ -145,7 +145,7 @@ class ChapterTranslator(
             |  <Translator>Auto translate</Translator>
             |  <LanguageISO>${escape(targetLanguage)}</LanguageISO>
             |</ComicInfo>
-            """.trimMargin()
+        """.trimMargin()
     }
 
     private suspend fun loadPageBitmap(page: ReaderPage, pageLoader: PageLoader): Bitmap {
