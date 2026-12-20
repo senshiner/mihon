@@ -66,7 +66,7 @@ class ReaderPreferences(
 
     val defaultReadingMode: Preference<Int> = preferenceStore.getInt(
         "pref_default_reading_mode_key",
-        ReadingMode.RIGHT_TO_LEFT.flagValue,
+        ReadingMode.WEBTOON.flagValue,
     )
 
     val defaultOrientationType: Preference<Int> = preferenceStore.getInt(
@@ -123,6 +123,11 @@ class ReaderPreferences(
     val autoTranslateTargetLanguage: Preference<String> = preferenceStore.getString(
         "pref_auto_translate_target_language",
         "id",
+    )
+
+    val autoTranslateGlossary: Preference<String> = preferenceStore.getString(
+        "pref_auto_translate_glossary",
+        "",
     )
 
     // endregion
