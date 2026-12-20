@@ -472,6 +472,7 @@
     <string name="pref_reader_theme">Background color</string>
     <string name="pref_auto_translate_source_language">Auto translate from</string>
     <string name="pref_auto_translate_target_language">Auto translate to</string>
+    <string name="pref_auto_translate_glossary">Auto translate glossary (one per line: original = translation)</string>
     <string name="white_background">White</string>
     <string name="gray_background">Gray</string>
     <string name="black_background">Black</string>
