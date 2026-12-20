@@ -134,6 +134,7 @@ class GoogleTranslationProvider(
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) " +
                 "Chrome/120.0.0.0 Mobile Safari/537.36"
+
         // A unique marker survives translation better than a plain newline, which
         // Google often eats, forcing one request per block.
         private const val SEPARATOR = "\n@@@\n"
