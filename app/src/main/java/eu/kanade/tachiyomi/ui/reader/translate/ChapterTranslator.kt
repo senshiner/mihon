@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.loader.PageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
@@ -19,14 +20,19 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlin.math.max
 import kotlin.math.min
 
 /**
  * Downloads and translates a whole chapter page by page, rendering each
- * translation onto the page image and saving the result as a folder of images
- * (<output>/<manga>/<chapter>/001.jpg, ...), the same layout Mihon's local
- * source reads. Pages are paced so a long chapter spreads its translation
+ * translation onto the page image and packaging the result as a CBZ in
+ * Mihon's local source (local/<manga> (Translated)/<chapter>.cbz, with
+ * ComicInfo.xml and a cover), so it shows up in the library like any other
+ * manga. When the local source folder is not accessible, the translated
+ * pages stay as a folder of images instead. Pages are paced so a long
+ * chapter spreads its translation
  * requests out instead of hitting provider rate limits in one burst. The
  * original chapter is only read, never modified.
  */
@@ -35,14 +41,20 @@ class ChapterTranslator(
     private val provider: TranslationProvider = FallbackTranslationProvider(),
 ) {
 
+    /**
+     * @return where the translated chapter ended up, for the completion toast
+     */
     suspend fun translateChapter(
         pages: List<ReaderPage>,
         pageLoader: PageLoader,
         outputDir: File,
+        mangaTitle: String,
+        chapterName: String,
+        localSourceDir: UniFile?,
         sourceLanguage: String,
         targetLanguage: String,
         onProgress: (done: Int, total: Int) -> Unit,
-    ): File = withContext(Dispatchers.IO) {
+    ): String = withContext(Dispatchers.IO) {
         outputDir.mkdirs()
         pages.forEachIndexed { index, page ->
             val bitmap = loadPageBitmap(page, pageLoader)
@@ -57,7 +69,83 @@ class ChapterTranslator(
             // Pace requests across the chapter; providers rate-limit bursts.
             if (index < pages.lastIndex) delay(PAGE_PACE_MS)
         }
-        outputDir
+        packageChapter(outputDir, mangaTitle, chapterName, localSourceDir, targetLanguage)
+    }
+
+    /**
+     * Writes the translated pages as a CBZ into the local source. The staging
+     * folder of images is kept whenever packaging is not possible, so a
+     * finished translation is never lost.
+     */
+    private fun packageChapter(
+        stagingDir: File,
+        mangaTitle: String,
+        chapterName: String,
+        localSourceDir: UniFile?,
+        targetLanguage: String,
+    ): String {
+        val pageFiles = stagingDir.listFiles { file -> file.extension == "jpg" }
+            ?.sortedBy { it.name }
+            .orEmpty()
+        if (localSourceDir == null || pageFiles.isEmpty()) return stagingDir.absolutePath
+
+        val mangaDirName = sanitize(mangaTitle) + " (Translated)"
+        val chapterFileName = sanitize(chapterName) + ".cbz"
+        val comicInfo = comicInfoXml(mangaTitle, chapterName, targetLanguage)
+        var cbz: UniFile? = null
+        return try {
+            val mangaDir = localSourceDir.findFile(mangaDirName)?.takeIf { it.isDirectory }
+                ?: localSourceDir.createDirectory(mangaDirName)
+                ?: return stagingDir.absolutePath
+
+            mangaDir.findFile(chapterFileName)?.delete()
+            cbz = mangaDir.createFile(chapterFileName) ?: return stagingDir.absolutePath
+            ZipOutputStream(cbz.openOutputStream()).use { zip ->
+                pageFiles.forEach { pageFile ->
+                    zip.putNextEntry(ZipEntry(pageFile.name))
+                    pageFile.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+                zip.putNextEntry(ZipEntry(COMIC_INFO_FILE))
+                zip.write(comicInfo.toByteArray())
+                zip.closeEntry()
+            }
+
+            // Local source reads the cover and details from the manga folder.
+            if (mangaDir.findFile(COVER_FILE) == null) {
+                mangaDir.createFile(COVER_FILE)?.openOutputStream()?.use { out ->
+                    pageFiles.first().inputStream().use { it.copyTo(out) }
+                }
+            }
+            if (mangaDir.findFile(COMIC_INFO_FILE) == null) {
+                mangaDir.createFile(COMIC_INFO_FILE)?.openOutputStream()?.use { out ->
+                    out.write(comicInfo.toByteArray())
+                }
+            }
+
+            stagingDir.deleteRecursively()
+            "local/$mangaDirName/$chapterFileName"
+        } catch (error: Exception) {
+            cbz?.delete()
+            stagingDir.absolutePath
+        }
+    }
+
+    private fun comicInfoXml(mangaTitle: String, chapterName: String, targetLanguage: String): String {
+        fun escape(value: String): String = value
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+        return """
+            |<?xml version="1.0" encoding="utf-8"?>
+            |<ComicInfo xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+            |  <Title>${escape(chapterName)}</Title>
+            |  <Series>${escape(mangaTitle)} (Translated)</Series>
+            |  <Summary>Automatically translated chapter. The original chapter is unchanged.</Summary>
+            |  <Translator>Auto translate</Translator>
+            |  <LanguageISO>${escape(targetLanguage)}</LanguageISO>
+            |</ComicInfo>
+            """.trimMargin()
     }
 
     private suspend fun loadPageBitmap(page: ReaderPage, pageLoader: PageLoader): Bitmap {
@@ -140,6 +228,8 @@ class ChapterTranslator(
     }
 
     companion object {
+        private const val COMIC_INFO_FILE = "ComicInfo.xml"
+        private const val COVER_FILE = "cover.jpg"
         private const val PAGE_PACE_MS = 1_200L
         private const val PAGE_LOAD_TIMEOUT_MS = 60_000L
         private const val MAX_FONT_FRACTION = 0.035f
