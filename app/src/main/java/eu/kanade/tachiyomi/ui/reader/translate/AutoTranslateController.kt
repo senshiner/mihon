@@ -12,8 +12,10 @@ import kotlinx.coroutines.withContext
  */
 class AutoTranslateController(
     private val ocr: PageOcr = PageOcr(),
-    private val provider: TranslationProvider = FallbackTranslationProvider(),
+    provider: TranslationProvider = FallbackTranslationProvider(),
 ) {
+
+    private val pageTranslator = PageContextTranslator(provider)
 
     private val cache = mutableMapOf<String, List<TranslatedBlock>>()
 
@@ -39,12 +41,12 @@ class AutoTranslateController(
             cache[cacheKey] = emptyList()
             return emptyList()
         }
-        val translations = provider.translate(
-            texts = ocrBlocks.map { it.text },
-            sourceLanguage = sourceLanguage,
-            targetLanguage = targetLanguage,
+        val translated = pageTranslator.translate(ocrBlocks, sourceLanguage, targetLanguage)
+        val blocks = toTranslatedBlocks(
+            translated.map { it.first },
+            translated.map { it.second },
+            bitmap,
         )
-        val blocks = toTranslatedBlocks(ocrBlocks, translations, bitmap)
         cache[cacheKey] = blocks
         return blocks
     }

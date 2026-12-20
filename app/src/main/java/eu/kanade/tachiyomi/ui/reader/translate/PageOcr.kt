@@ -17,6 +17,7 @@ import kotlin.coroutines.resumeWithException
 data class OcrBlock(
     val text: String,
     val bounds: Rect,
+    val lineCount: Int,
 )
 
 /**
@@ -52,7 +53,7 @@ class PageOcr {
             return result.textBlocks.mapNotNull { block ->
                 val bounds = block.boundingBox ?: return@mapNotNull null
                 val text = block.text.replace('\n', ' ').trim()
-                if (text.isEmpty()) null else OcrBlock(text, bounds)
+                if (text.isEmpty()) null else OcrBlock(text, bounds, block.lines.size.coerceAtLeast(1))
             }
         } finally {
             recognizer.close()

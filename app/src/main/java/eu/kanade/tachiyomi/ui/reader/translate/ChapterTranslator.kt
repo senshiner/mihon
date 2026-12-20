@@ -10,17 +10,13 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import com.hippo.unifile.UniFile
-import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.ui.reader.loader.PageLoader
-import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.math.max
 import kotlin.math.min
@@ -38,15 +34,19 @@ import kotlin.math.min
  */
 class ChapterTranslator(
     private val ocr: PageOcr = PageOcr(),
-    private val provider: TranslationProvider = FallbackTranslationProvider(),
+    provider: TranslationProvider = FallbackTranslationProvider(),
 ) {
 
+    private val pageTranslator = PageContextTranslator(provider)
+
     /**
-     * @return where the translated chapter ended up, for the completion toast
+     * Translates an already downloaded chapter, given as its folder of page
+     * images or as a CBZ file, whichever the download was saved as.
+     *
+     * @return where the translated chapter ended up, for the completion notice
      */
-    suspend fun translateChapter(
-        pages: List<ReaderPage>,
-        pageLoader: PageLoader,
+    suspend fun translateDownloadedChapter(
+        chapterFile: UniFile,
         outputDir: File,
         mangaTitle: String,
         chapterName: String,
@@ -55,9 +55,12 @@ class ChapterTranslator(
         targetLanguage: String,
         onProgress: (done: Int, total: Int) -> Unit,
     ): String = withContext(Dispatchers.IO) {
+        val pageBitmaps = readPageBitmaps(chapterFile)
+        if (pageBitmaps.isEmpty()) {
+            throw IllegalStateException("Downloaded chapter has no page images")
+        }
         outputDir.mkdirs()
-        pages.forEachIndexed { index, page ->
-            val bitmap = loadPageBitmap(page, pageLoader)
+        pageBitmaps.forEachIndexed { index, bitmap ->
             val translated = translateBitmap(bitmap, sourceLanguage, targetLanguage)
             val file = File(outputDir, "%03d.jpg".format(index + 1))
             FileOutputStream(file).use { out ->
@@ -65,11 +68,36 @@ class ChapterTranslator(
             }
             if (translated !== bitmap) translated.recycle()
             bitmap.recycle()
-            onProgress(index + 1, pages.size)
+            onProgress(index + 1, pageBitmaps.size)
             // Pace requests across the chapter; providers rate-limit bursts.
-            if (index < pages.lastIndex) delay(PAGE_PACE_MS)
+            if (index < pageBitmaps.lastIndex) delay(PAGE_PACE_MS)
         }
         packageChapter(outputDir, mangaTitle, chapterName, localSourceDir, targetLanguage)
+    }
+
+    private fun readPageBitmaps(chapterFile: UniFile): List<Bitmap> {
+        if (chapterFile.isDirectory) {
+            return chapterFile.listFiles().orEmpty()
+                .filter { it.isFile && it.name?.substringAfterLast('.', "")?.lowercase() in IMAGE_EXTENSIONS }
+                .sortedBy { it.name }
+                .mapNotNull { file ->
+                    file.openInputStream().use { BitmapFactory.decodeStream(it) }
+                }
+        }
+        val entries = mutableListOf<Pair<String, ByteArray>>()
+        ZipInputStream(chapterFile.openInputStream()).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                val name = entry.name
+                if (!entry.isDirectory && name.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS) {
+                    entries += name to zip.readBytes()
+                }
+                entry = zip.nextEntry
+            }
+        }
+        return entries.sortedBy { it.first }.mapNotNull { (_, bytes) ->
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }
     }
 
     /**
@@ -145,24 +173,7 @@ class ChapterTranslator(
             |  <Translator>Auto translate</Translator>
             |  <LanguageISO>${escape(targetLanguage)}</LanguageISO>
             |</ComicInfo>
-        """.trimMargin()
-    }
-
-    private suspend fun loadPageBitmap(page: ReaderPage, pageLoader: PageLoader): Bitmap {
-        if (page.status != Page.State.Ready) {
-            pageLoader.loadPage(page)
-            val state = withTimeoutOrNull(PAGE_LOAD_TIMEOUT_MS) {
-                page.statusFlow.first { it is Page.State.Ready || it is Page.State.Error }
-            }
-            if (state !is Page.State.Ready) {
-                throw IllegalStateException("Page ${page.number} failed to load")
-            }
-        }
-        val stream = page.stream ?: throw IllegalStateException("Page ${page.number} has no image")
-        return stream().use { input ->
-            BitmapFactory.decodeStream(input)
-                ?: throw IllegalStateException("Page ${page.number} image could not be decoded")
-        }
+            """.trimMargin()
     }
 
     private suspend fun translateBitmap(
@@ -174,12 +185,12 @@ class ChapterTranslator(
             ocr.recognize(bitmap, sourceLanguage)
         }
         if (ocrBlocks.isEmpty()) return bitmap
-        val translations = provider.translate(
-            texts = ocrBlocks.map { it.text },
-            sourceLanguage = sourceLanguage,
-            targetLanguage = targetLanguage,
+        val translated = pageTranslator.translate(ocrBlocks, sourceLanguage, targetLanguage)
+        val blocks = toTranslatedBlocks(
+            translated.map { it.first },
+            translated.map { it.second },
+            bitmap,
         )
-        val blocks = toTranslatedBlocks(ocrBlocks, translations, bitmap)
         return withContext(Dispatchers.Default) {
             val result = bitmap.copy(Bitmap.Config.ARGB_8888, true)
             val canvas = Canvas(result)
@@ -188,32 +199,54 @@ class ChapterTranslator(
         }
     }
 
-    /** Same box growth and font shrinking as the live overlay, drawn into the image. */
+    /**
+     * Same small pill labels as the live overlay, drawn into the image: one
+     * semi-transparent rounded label per wrapped line, sized close to the
+     * original lettering instead of one big box over the whole bubble.
+     */
     private fun drawBlock(canvas: Canvas, block: TranslatedBlock, pageWidth: Int, pageHeight: Int) {
-        val boxWidth = min(pageWidth * 0.92f, max(block.width * pageWidth * 1.35f, pageWidth * 0.22f))
-        val boxHeight = min(pageHeight * 0.5f, max(block.height * pageHeight * 1.25f, pageHeight * 0.045f))
-        val left = min(block.left * pageWidth, pageWidth - boxWidth).coerceAtLeast(0f)
-        val top = min(block.top * pageHeight, pageHeight - boxHeight).coerceAtLeast(0f)
-        val rect = RectF(left, top, left + boxWidth, top + boxHeight)
+        val wrapWidth = min(
+            pageWidth * MAX_WIDTH_FRACTION,
+            max(block.width * pageWidth * WIDTH_GROWTH, pageWidth * MIN_WIDTH_FRACTION),
+        )
+        val maxHeight = max(block.height * pageHeight * HEIGHT_GROWTH, pageHeight * 0.35f)
+        val paddingX = pageWidth * PILL_PADDING_X_FRACTION
+        val paddingY = pageWidth * PILL_PADDING_Y_FRACTION
+        val textWidth = (wrapWidth - paddingX * 2).toInt().coerceAtLeast(1)
 
-        val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        val radius = pageWidth * 0.012f
-        canvas.drawRoundRect(rect, radius, radius, boxPaint)
-
-        val padding = pageWidth * 0.01f
-        val textWidth = (boxWidth - padding * 2).toInt().coerceAtLeast(1)
-        var fontSize = pageWidth * MAX_FONT_FRACTION
-        val minFontSize = pageWidth * MIN_FONT_FRACTION
+        var fontSize = (block.lineHeight * pageHeight * FONT_LINE_RATIO)
+            .coerceIn(pageWidth * MIN_FONT_FRACTION, pageWidth * MAX_FONT_FRACTION)
         var layout = buildLayout(block.text, fontSize, textWidth)
-        while (layout.height > boxHeight - padding * 2 && fontSize > minFontSize) {
+        while (layout.height > maxHeight && fontSize > pageWidth * MIN_FONT_FRACTION) {
             fontSize *= 0.9f
             layout = buildLayout(block.text, fontSize, textWidth)
         }
-        canvas.save()
-        canvas.clipRect(rect)
-        canvas.translate(left + padding, top + padding)
-        layout.draw(canvas)
-        canvas.restore()
+
+        val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            alpha = (PILL_ALPHA * 255).toInt()
+        }
+        val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            textSize = fontSize
+        }
+        val centerX = (block.left + block.width / 2f) * pageWidth
+        var lineTop = min(block.top * pageHeight, pageHeight - layout.height.toFloat())
+            .coerceAtLeast(0f)
+        for (line in 0 until layout.lineCount) {
+            val lineText = block.text.substring(layout.getLineStart(line), layout.getLineEnd(line)).trim()
+            if (lineText.isEmpty()) continue
+            val lineHeight = (layout.getLineBottom(line) - layout.getLineTop(line)).toFloat()
+            val pillWidth = textPaint.measureText(lineText) + paddingX * 2
+            val pillHeight = lineHeight + paddingY * 2
+            val pillLeft = min(centerX - pillWidth / 2f, pageWidth - pillWidth).coerceAtLeast(0f)
+            val rect = RectF(pillLeft, lineTop, pillLeft + pillWidth, lineTop + pillHeight)
+            val radius = pillHeight / 2f
+            canvas.drawRoundRect(rect, radius, radius, pillPaint)
+            val baseline = lineTop + paddingY + (layout.getLineBaseline(line) - layout.getLineTop(line))
+            canvas.drawText(lineText, pillLeft + paddingX, baseline, textPaint)
+            lineTop += pillHeight
+        }
     }
 
     private fun buildLayout(text: String, fontSize: Float, width: Int): StaticLayout {
@@ -222,8 +255,8 @@ class ChapterTranslator(
             textSize = fontSize
         }
         return StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
-            .setAlignment(Layout.Alignment.ALIGN_CENTER)
-            .setLineSpacing(0f, 1.15f)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setLineSpacing(0f, LINE_HEIGHT_RATIO)
             .build()
     }
 
@@ -231,9 +264,11 @@ class ChapterTranslator(
         private const val COMIC_INFO_FILE = "ComicInfo.xml"
         private const val COVER_FILE = "cover.jpg"
         private const val PAGE_PACE_MS = 1_200L
-        private const val PAGE_LOAD_TIMEOUT_MS = 60_000L
-        private const val MAX_FONT_FRACTION = 0.035f
-        private const val MIN_FONT_FRACTION = 0.016f
+        private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "avif")
+        private const val MAX_FONT_FRACTION = 0.04f
+        private const val MIN_FONT_FRACTION = 0.02f
+        private const val PILL_PADDING_X_FRACTION = 0.012f
+        private const val PILL_PADDING_Y_FRACTION = 0.002f
 
         /** Folder names come from manga/chapter titles, so strip path separators. */
         fun sanitize(name: String): String =
