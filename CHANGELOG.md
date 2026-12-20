@@ -12,6 +12,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 ### Fixed
+- Chapter download translation now finds page images in subfolders, unusual extensions, and a sibling CBZ, and translation labels are smaller
 - Auto translate labels no longer clip the last letters, and the target language resets to Indonesian once so a stale saved choice cannot keep translations in the wrong language
 ### Added
 - Auto translate now keeps names consistent with a per-series glossary (editable in reader settings, names also collected automatically) and carries dialogue context across pages when translating a downloaded chapter
