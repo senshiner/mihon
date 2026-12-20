@@ -173,7 +173,7 @@ class ChapterTranslator(
             |  <Translator>Auto translate</Translator>
             |  <LanguageISO>${escape(targetLanguage)}</LanguageISO>
             |</ComicInfo>
-            """.trimMargin()
+        """.trimMargin()
     }
 
     private suspend fun translateBitmap(
@@ -223,8 +223,10 @@ class ChapterTranslator(
         var layout = buildLayout(block.text, fontSize, textWidth)
         while (
             fontSize > pageWidth * MIN_FONT_FRACTION &&
-            (layout.height + paddingY * 2 * layout.lineCount > maxHeight ||
-                (0 until layout.lineCount).any { layout.getLineWidth(it) > textWidth })
+            (
+                layout.height + paddingY * 2 * layout.lineCount > maxHeight ||
+                    (0 until layout.lineCount).any { layout.getLineWidth(it) > textWidth }
+            )
         ) {
             fontSize *= 0.9f
             layout = buildLayout(block.text, fontSize, textWidth)
