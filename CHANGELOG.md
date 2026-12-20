@@ -12,8 +12,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 ### Added
-- Downloading a chapter now also translates it automatically and saves the translated copy, with small labels over the original text, to the local source, ready to read offline
-- Add auto translate in the reader: recognize page text on-device and overlay the translation in small labels over the original text (free online translation, Google, DeepL, Bing and offline on-device translation as fallbacks for each other), with source and target languages chosen in the reader settings (Indonesian by default). A whole page is translated together in reading order, so words are understood in the context of the conversation around them
+- Downloading a chapter now also translates it automatically and saves the translated copy, with small labels covering the original text, to the local source, ready to read offline
+- Add auto translate in the reader: recognize page text on-device and overlay the translation in small labels covering the original text (free online translation, Google, DeepL, Bing and offline on-device translation as fallbacks for each other), with source and target languages chosen in the reader settings (Indonesian by default). A whole page is translated together in reading order, so words are understood in the context of the conversation around them
 - Add experimental high quality reader renderer (Settings → Advanced → Use high quality renderer) with better image scaling, page transition animations, dual page view and display cutout handling ([@wwww-wwww](https://github.com/wwww-wwww)) ([#3388](https://github.com/mihonapp/mihon/pull/3388))
   - Match background and transition page colors to the old reader ([@AntsyLich](https://github.com/AntsyLich)) ([#3765](https://github.com/mihonapp/mihon/pull/3765))
   - Support the Fit width, Fit height and Original size scale types and the zoom start position ([@wwww-wwww](https://github.com/wwww-wwww)) ([#3801](https://github.com/mihonapp/mihon/pull/3801))
