@@ -173,7 +173,7 @@ class ChapterTranslator(
             |  <Translator>Auto translate</Translator>
             |  <LanguageISO>${escape(targetLanguage)}</LanguageISO>
             |</ComicInfo>
-            """.trimMargin()
+        """.trimMargin()
     }
 
     private suspend fun translateBitmap(
