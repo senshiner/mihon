@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -104,6 +105,8 @@ import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsViewModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import eu.kanade.tachiyomi.ui.reader.translate.AutoTranslateController
 import eu.kanade.tachiyomi.ui.reader.translate.AutoTranslateOverlay
+import eu.kanade.tachiyomi.ui.reader.translate.SelectionRect
+import eu.kanade.tachiyomi.ui.reader.translate.TranslateSelectionOverlay
 import eu.kanade.tachiyomi.ui.reader.translate.TranslatedBlock
 import eu.kanade.tachiyomi.ui.reader.viewer.LocalPageColorFilter
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
@@ -157,6 +160,7 @@ class ReaderActivity : BaseActivity() {
     @Inject private lateinit var readerPreferences: ReaderPreferences
 
     @Inject private lateinit var preferences: BasePreferences
+
 
     val viewModel by viewModels<ReaderViewModel> { graph.viewModelFactory }
     val settingsViewModel by viewModels<ReaderSettingsViewModel> {
@@ -226,10 +230,18 @@ class ReaderActivity : BaseActivity() {
             val autoTranslateController = remember { AutoTranslateController() }
             var translatedBlocks by remember { mutableStateOf<List<TranslatedBlock>>(emptyList()) }
             var isTranslating by remember { mutableStateOf(false) }
+            // Non-null while the manual selection box is open; it holds the
+            // page capture taken before the box appeared, so results already
+            // drawn never pollute the next bubble's recognition.
+            var selectionBitmap by remember { mutableStateOf<Bitmap?>(null) }
+            var selectionRect by remember {
+                mutableStateOf(SelectionRect(left = 0.15f, top = 0.35f, width = 0.7f, height = 0.22f))
+            }
             val translateScope = rememberCoroutineScope()
             // The overlay matches the captured visible area, so a page change invalidates it.
             LaunchedEffect(state.currentPage, state.currentChapter?.chapter?.id) {
                 translatedBlocks = emptyList()
+                selectionBitmap = null
             }
             val autoTranslateSource by readerPreferences.autoTranslateSourceLanguage.collectAsState()
             val autoTranslateTarget by readerPreferences.autoTranslateTargetLanguage.collectAsState()
@@ -237,6 +249,7 @@ class ReaderActivity : BaseActivity() {
             LaunchedEffect(autoTranslateSource, autoTranslateTarget) {
                 autoTranslateController.clearCache()
                 translatedBlocks = emptyList()
+                selectionBitmap = null
             }
             val requestStoragePermission =
                 rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -332,7 +345,74 @@ class ReaderActivity : BaseActivity() {
                     AutoTranslateOverlay(blocks = translatedBlocks)
                 }
 
-                if (state.menuVisible) {
+                selectionBitmap?.let { capturedBitmap ->
+                    TranslateSelectionOverlay(
+                        rect = selectionRect,
+                        onRectChange = { selectionRect = it },
+                        isTranslating = isTranslating,
+                        hasResults = translatedBlocks.isNotEmpty(),
+                        onCancel = {
+                            selectionBitmap = null
+                            setMenuVisibility(true)
+                        },
+                        onTranslateWholePage = {
+                            if (!isTranslating) {
+                                isTranslating = true
+                                translateScope.launch {
+                                    try {
+                                        val blocks = autoTranslateController.translatePage(
+                                            pageKey = "${state.currentChapter?.chapter?.id}-${state.currentPage}",
+                                            bitmap = capturedBitmap,
+                                            sourceLanguage = autoTranslateSource,
+                                            targetLanguage = autoTranslateTarget,
+                                        )
+                                        translatedBlocks = blocks
+                                        selectionBitmap = null
+                                        setMenuVisibility(true)
+                                        if (blocks.isEmpty()) {
+                                            toast("Auto translate: no text found on this page")
+                                        }
+                                    } catch (e: Exception) {
+                                        toast("Auto translate failed: ${e.message}")
+                                    } finally {
+                                        isTranslating = false
+                                    }
+                                }
+                            }
+                        },
+                        onTranslateSelection = {
+                            if (!isTranslating) {
+                                isTranslating = true
+                                translateScope.launch {
+                                    try {
+                                        val block = autoTranslateController.translateSelection(
+                                            bitmap = capturedBitmap,
+                                            rect = selectionRect,
+                                            sourceLanguage = autoTranslateSource,
+                                            targetLanguage = autoTranslateTarget,
+                                        )
+                                        if (block == null) {
+                                            toast(
+                                                "Tidak ada teks di dalam kotak itu, " +
+                                                    "coba lebarkan kotaknya",
+                                            )
+                                        } else {
+                                            // Keep the box open so it can be moved
+                                            // to the next bubble; results accumulate.
+                                            translatedBlocks = translatedBlocks + block
+                                        }
+                                    } catch (e: Exception) {
+                                        toast("Auto translate failed: ${e.message}")
+                                    } finally {
+                                        isTranslating = false
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+
+                if (state.menuVisible && selectionBitmap == null) {
                     Button(
                         onClick = {
                             if (translatedBlocks.isNotEmpty()) {
@@ -342,25 +422,10 @@ class ReaderActivity : BaseActivity() {
                                 if (bitmap == null) {
                                     toast("Auto translate: page is not ready yet")
                                 } else {
-                                    isTranslating = true
-                                    translateScope.launch {
-                                        try {
-                                            val blocks = autoTranslateController.translatePage(
-                                                pageKey = "${state.currentChapter?.chapter?.id}-${state.currentPage}",
-                                                bitmap = bitmap,
-                                                sourceLanguage = autoTranslateSource,
-                                                targetLanguage = autoTranslateTarget,
-                                            )
-                                            translatedBlocks = blocks
-                                            if (blocks.isEmpty()) {
-                                                toast("Auto translate: no text found on this page")
-                                            }
-                                        } catch (e: Exception) {
-                                            toast("Auto translate failed: ${e.message}")
-                                        } finally {
-                                            isTranslating = false
-                                        }
-                                    }
+                                    // Capture first, then hide the menu so the
+                                    // selection box sits on a clean page.
+                                    selectionBitmap = bitmap
+                                    setMenuVisibility(false)
                                 }
                             }
                         },
