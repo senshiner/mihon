@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.reader.translate
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.view.View
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -51,6 +52,69 @@ class AutoTranslateController(
         return blocks
     }
 
+    /**
+     * Recognizes and translates only the text inside the rectangle the
+     * reader adjusted by hand. The result carries that exact rectangle, so
+     * the overlay draws the translation back inside the same box.
+     * Returns null when no text is found inside the rectangle.
+     */
+    suspend fun translateSelection(
+        bitmap: Bitmap,
+        rect: SelectionRect,
+        sourceLanguage: String,
+        targetLanguage: String,
+    ): TranslatedBlock? {
+        val cropLeft = (rect.left * bitmap.width).toInt().coerceIn(0, bitmap.width - 1)
+        val cropTop = (rect.top * bitmap.height).toInt().coerceIn(0, bitmap.height - 1)
+        val cropWidth = (rect.width * bitmap.width).toInt()
+            .coerceIn(1, bitmap.width - cropLeft)
+        val cropHeight = (rect.height * bitmap.height).toInt()
+            .coerceIn(1, bitmap.height - cropTop)
+        val crop = Bitmap.createBitmap(bitmap, cropLeft, cropTop, cropWidth, cropHeight)
+        // Small bubbles recognize poorly at capture size; upscale the crop so
+        // ML Kit sees lettering closer to the size it was trained on.
+        val ocrBitmap = if (cropWidth < OCR_MIN_WIDTH_PX) {
+            val scale = OCR_MIN_WIDTH_PX.toFloat() / cropWidth
+            Bitmap.createScaledBitmap(
+                crop,
+                OCR_MIN_WIDTH_PX,
+                (cropHeight * scale).toInt().coerceAtLeast(1),
+                true,
+            )
+        } else {
+            crop
+        }
+        val ocrBlocks = withContext(Dispatchers.Default) {
+            ocr.recognize(ocrBitmap, sourceLanguage)
+        }
+        if (ocrBlocks.isEmpty()) return null
+        val ordered = PageContextTranslator.readingOrder(ocrBlocks, sourceLanguage)
+        val combinedText = ordered.joinToString(" ") { it.text }.trim()
+        if (combinedText.isEmpty()) return null
+        val lineCount = ordered.sumOf { it.lineCount }.coerceAtLeast(1)
+        val singleBlock = OcrBlock(
+            text = combinedText,
+            bounds = Rect(0, 0, ocrBitmap.width, ocrBitmap.height),
+            lineCount = lineCount,
+        )
+        val translated = pageTranslator.translate(
+            blocks = listOf(singleBlock),
+            sourceLanguage = sourceLanguage,
+            targetLanguage = targetLanguage,
+        )
+        val text = translated.firstOrNull()?.second?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        return TranslatedBlock(
+            text = text,
+            left = rect.left,
+            top = rect.top,
+            width = rect.width,
+            height = rect.height,
+            lineHeight = rect.height / lineCount,
+            exactBox = true,
+        )
+    }
+
     fun clearCache() {
         cache.clear()
     }
@@ -58,6 +122,7 @@ class AutoTranslateController(
     companion object {
         private const val CHROME_TOP_FRACTION = 0.14f
         private const val CHROME_BOTTOM_FRACTION = 0.88f
+        private const val OCR_MIN_WIDTH_PX = 900
 
         /**
          * Captures what is currently rendered. This works for every viewer

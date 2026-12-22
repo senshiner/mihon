@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -39,6 +40,12 @@ data class TranslatedBlock(
     val width: Float,
     val height: Float,
     val lineHeight: Float,
+    /**
+     * True when the reader adjusted this rectangle by hand: the translation
+     * is drawn inside exactly this rectangle, wrapping and shrinking to fit,
+     * instead of growing pill labels past the original text bounds.
+     */
+    val exactBox: Boolean = false,
 )
 
 /**
@@ -63,6 +70,14 @@ fun AutoTranslateOverlay(
         blocks.forEach { block ->
             val blockWidthPx = block.width * screenWidthPx
             val blockHeightPx = block.height * screenHeightPx
+            if (block.exactBox) {
+                ExactBoxLabel(
+                    block = block,
+                    screenWidthPx = screenWidthPx,
+                    screenHeightPx = screenHeightPx,
+                )
+                return@forEach
+            }
             // Wrap up to twice as wide as the original block, with a floor so
             // narrow vertical-text bubbles still get readable lines. Wider
             // lines mean fewer, cleaner breaks and no clipped long words.
@@ -151,6 +166,75 @@ fun AutoTranslateOverlay(
         }
     }
 }
+
+/**
+ * Draws one translation inside exactly the rectangle the reader adjusted.
+ * The text wraps to the rectangle width and the font shrinks until the whole
+ * translation fits the rectangle height, so it never spills outside the box
+ * the reader chose.
+ */
+@Composable
+private fun ExactBoxLabel(
+    block: TranslatedBlock,
+    screenWidthPx: Float,
+    screenHeightPx: Float,
+) {
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val boxWidthPx = block.width * screenWidthPx
+    val boxHeightPx = block.height * screenHeightPx
+    val paddingPx = with(density) { EXACT_BOX_PADDING.toPx() }
+    val fontSizePx = remember(block.text, boxWidthPx, boxHeightPx) {
+        var sizePx = min(
+            with(density) { MAX_FONT_SIZE.toPx() },
+            max(with(density) { MIN_FONT_SIZE.toPx() }, boxHeightPx * 0.45f),
+        )
+        while (sizePx > with(density) { MIN_FONT_SIZE.toPx() }) {
+            val measured = textMeasurer.measure(
+                text = block.text,
+                style = TextStyle(
+                    fontSize = with(density) { sizePx.toSp() },
+                    lineHeight = with(density) { (sizePx * LINE_HEIGHT_RATIO).toSp() },
+                    letterSpacing = 0.sp,
+                    textAlign = TextAlign.Center,
+                ),
+                constraints = Constraints(
+                    maxWidth = (boxWidthPx - paddingPx * 2).toInt().coerceAtLeast(1),
+                ),
+            )
+            if (measured.size.height <= boxHeightPx - paddingPx * 2) break
+            sizePx *= 0.92f
+        }
+        sizePx
+    }
+    Box(
+        modifier = Modifier
+            .offset(
+                x = with(density) { (block.left * screenWidthPx).toDp() },
+                y = with(density) { (block.top * screenHeightPx).toDp() },
+            )
+            .size(
+                width = with(density) { ceil(boxWidthPx).toDp() },
+                height = with(density) { ceil(boxHeightPx).toDp() },
+            )
+            .background(Color.White.copy(alpha = PILL_ALPHA), RoundedCornerShape(12.dp))
+            .padding(EXACT_BOX_PADDING),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = block.text,
+            color = Color.Black,
+            textAlign = TextAlign.Center,
+            style = TextStyle(
+                fontSize = with(density) { fontSizePx.toSp() },
+                lineHeight = with(density) { (fontSizePx * LINE_HEIGHT_RATIO).toSp() },
+                letterSpacing = 0.sp,
+            ),
+        )
+    }
+}
+
+private val EXACT_BOX_PADDING = 8.dp
 
 private fun stackHeightPx(
     measured: androidx.compose.ui.text.TextLayoutResult,
