@@ -1,3 +1,4 @@
+# v10 publish workflow (retry after spotless fix)
 name: Publish Auto Translate v10
 on:
   push:
