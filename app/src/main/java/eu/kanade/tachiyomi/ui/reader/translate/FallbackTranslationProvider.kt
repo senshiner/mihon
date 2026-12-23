@@ -4,14 +4,14 @@ import java.io.IOException
 
 /**
  * Free endpoints rate-limit without warning, so providers are tried in order
- * until one answers: Google first, then DeepL, then Bing, which rejects many
+ * until one answers: DeepL first for quality, then Google, then Bing, which rejects many
  * non-browser clients, and finally on-device ML Kit, which needs no
  * network and cannot rate-limit. If all fail, every reason is reported for diagnosis.
  */
 class FallbackTranslationProvider(
     private val providers: List<TranslationProvider> = listOf(
-        GoogleTranslationProvider(),
         DeepLTranslationProvider(),
+        GoogleTranslationProvider(),
         BingTranslationProvider(),
         MlKitTranslationProvider(),
     ),
