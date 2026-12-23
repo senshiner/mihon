@@ -8,8 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Runs OCR plus translation for one captured page and caches the result per page
- * and language pair, so revisiting a page does not spend another translation request.
+ * Runs OCR plus translation for the rectangle the reader adjusted by hand.
  */
 class AutoTranslateController(
     private val ocr: PageOcr = PageOcr(),
@@ -17,40 +16,6 @@ class AutoTranslateController(
 ) {
 
     private val pageTranslator = PageContextTranslator(provider)
-
-    private val cache = mutableMapOf<String, List<TranslatedBlock>>()
-
-    suspend fun translatePage(
-        pageKey: String,
-        bitmap: Bitmap,
-        sourceLanguage: String,
-        targetLanguage: String,
-    ): List<TranslatedBlock> {
-        val cacheKey = "$pageKey|$sourceLanguage|$targetLanguage"
-        cache[cacheKey]?.let { return it }
-
-        val ocrBlocks = withContext(Dispatchers.Default) {
-            // The capture is the whole window, so drop blocks in the top and
-            // bottom reader chrome (title, chapter, page indicator) instead of
-            // translating the app UI along with the page.
-            ocr.recognize(bitmap, sourceLanguage).filter { block ->
-                val centerY = block.bounds.centerY().toFloat() / bitmap.height
-                centerY in CHROME_TOP_FRACTION..CHROME_BOTTOM_FRACTION
-            }
-        }
-        if (ocrBlocks.isEmpty()) {
-            cache[cacheKey] = emptyList()
-            return emptyList()
-        }
-        val translated = pageTranslator.translate(ocrBlocks, sourceLanguage, targetLanguage)
-        val blocks = toTranslatedBlocks(
-            translated.map { it.first },
-            translated.map { it.second },
-            bitmap,
-        )
-        cache[cacheKey] = blocks
-        return blocks
-    }
 
     /**
      * Recognizes and translates only the text inside the rectangle the
@@ -115,13 +80,7 @@ class AutoTranslateController(
         )
     }
 
-    fun clearCache() {
-        cache.clear()
-    }
-
     companion object {
-        private const val CHROME_TOP_FRACTION = 0.14f
-        private const val CHROME_BOTTOM_FRACTION = 0.88f
         private const val OCR_MIN_WIDTH_PX = 900
 
         /**
