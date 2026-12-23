@@ -233,11 +233,26 @@ class ReaderActivity : BaseActivity() {
             // page capture taken before the box appeared, so results already
             // drawn never pollute the next bubble's recognition.
             var selectionBitmap by remember { mutableStateOf<Bitmap?>(null) }
+            // Selection mode survives page changes until the reader taps
+            // Selesai; only the capture and results are per-page.
+            var selectionOpen by remember { mutableStateOf(false) }
+            var savedSelectionRect by remember {
+                mutableStateOf(SelectionRect(left = 0.15f, top = 0.35f, width = 0.7f, height = 0.22f))
+            }
             val translateScope = rememberCoroutineScope()
-            // The overlay matches the captured visible area, so a page change invalidates it.
+            // Results belong to one page, but the box itself stays open
+            // across page changes: drop the old capture, let the new page
+            // render without the overlay, then capture it clean.
             LaunchedEffect(state.currentPage, state.currentChapter?.chapter?.id) {
                 translatedBlocks = emptyList()
-                selectionBitmap = null
+                if (selectionOpen) {
+                    selectionBitmap = null
+                    delay(450)
+                    selectionBitmap = AutoTranslateController.capture(window.decorView)
+                    if (selectionBitmap == null) selectionOpen = false
+                } else {
+                    selectionBitmap = null
+                }
             }
             val autoTranslateSource by readerPreferences.autoTranslateSourceLanguage.collectAsState()
             val autoTranslateTarget by readerPreferences.autoTranslateTargetLanguage.collectAsState()
@@ -342,18 +357,15 @@ class ReaderActivity : BaseActivity() {
 
                 selectionBitmap?.let { capturedBitmap ->
                     TranslateSelectionOverlay(
-                        initialRect = SelectionRect(
-                            left = 0.15f,
-                            top = 0.35f,
-                            width = 0.7f,
-                            height = 0.22f,
-                        ),
+                        initialRect = savedSelectionRect,
                         isTranslating = isTranslating,
                         hasResults = translatedBlocks.isNotEmpty(),
                         onCancel = {
+                            selectionOpen = false
                             selectionBitmap = null
                             setMenuVisibility(true)
                         },
+                        onRectChange = { savedSelectionRect = it },
                         onReset = {
                             translatedBlocks = emptyList()
                         },
@@ -402,6 +414,7 @@ class ReaderActivity : BaseActivity() {
                                     // Capture first, then hide the menu so the
                                     // selection box sits on a clean page.
                                     selectionBitmap = bitmap
+                                    selectionOpen = true
                                     setMenuVisibility(false)
                                 }
                             }
