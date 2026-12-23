@@ -15,6 +15,7 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - Chapter download translation now finds page images in subfolders, unusual extensions, and a sibling CBZ, and translation labels are smaller
 - Auto translate labels no longer clip the last letters, and the target language resets to Indonesian once so a stale saved choice cannot keep translations in the wrong language
 ### Added
+- Auto translate selection box now stays open across page changes until closed with Done, and English idioms are rewritten to their plain meaning before translating so phrases like "make the train" no longer translate word by word
 - Auto translate now opens an adjustable selection box in the reader: drag it over a speech bubble, resize it by its corners, and only the text inside the box is translated, drawn back inside exactly that box; the box stays open so it can be moved to the next bubble, and a whole-page option remains available
 - Auto translate now keeps names consistent with a per-series glossary (editable in reader settings, names also collected automatically) and carries dialogue context across pages when translating a downloaded chapter
 - Downloading a chapter now also translates it automatically and saves the translated copy, with small labels covering the original text, to the local source, ready to read offline
