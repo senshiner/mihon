@@ -138,13 +138,31 @@ class PageContextTranslator(
      * across lines.
      */
     private fun normalizeOcrText(text: String): String {
-        val rejoined = text.replace(Regex("-\\s+"), "").replace(Regex("\\s+"), " ").trim()
+        val rejoined = fixIdioms(
+            text.replace(Regex("-\\s+"), "").replace(Regex("\\s+"), " ").trim(),
+        )
         val letters = rejoined.filter { it.isLetter() }
         if (letters.isEmpty()) return rejoined
         val uppercaseRatio = letters.count { it.isUpperCase() }.toFloat() / letters.length
         if (uppercaseRatio < 0.7f) return rejoined
         val lowered = rejoined.lowercase()
         return lowered.replaceFirstChar { it.uppercaseChar() }
+    }
+
+    /**
+     * A few English idioms machine translators reliably mangle word by word.
+     * Rewriting them to their plain meaning first ("make the 9 o'clock
+     * train" -> "catch the 9 o'clock train") fixes the whole sentence.
+     */
+    private fun fixIdioms(text: String): String {
+        var result = text
+        result = result.replace(
+            Regex("(?i)\\bmake (the [^,.!?]*?\\b(?:train|bus|flight|plane|ferry|tram))\\b"),
+            "catch \$1",
+        )
+        result = result.replace(Regex("(?i)\\bmake it in time\\b"), "arrive in time")
+        result = result.replace(Regex("(?i)\\bmiss the (train|bus|flight|plane|ferry|tram)\\b"), "be too late for the \$1")
+        return result
     }
 
     companion object {
