@@ -230,14 +230,14 @@ private fun resize(
     var right = rect.right
     var bottom = rect.bottom
     if (corner.isLeft) {
-        left = min(rect.right - MIN_WIDTH_FRACTION, max(0f, rect.left + dragXFraction))
+        left = min(rect.right - MIN_SELECTION_WIDTH_FRACTION, max(0f, rect.left + dragXFraction))
     } else {
-        right = max(rect.left + MIN_WIDTH_FRACTION, min(1f, rect.right + dragXFraction))
+        right = max(rect.left + MIN_SELECTION_WIDTH_FRACTION, min(1f, rect.right + dragXFraction))
     }
     if (corner.isTop) {
-        top = min(rect.bottom - MIN_HEIGHT_FRACTION, max(0f, rect.top + dragYFraction))
+        top = min(rect.bottom - MIN_SELECTION_HEIGHT_FRACTION, max(0f, rect.top + dragYFraction))
     } else {
-        bottom = max(rect.top + MIN_HEIGHT_FRACTION, min(1f, rect.bottom + dragYFraction))
+        bottom = max(rect.top + MIN_SELECTION_HEIGHT_FRACTION, min(1f, rect.bottom + dragYFraction))
     }
     return SelectionRect(
         left = left,
@@ -249,5 +249,5 @@ private fun resize(
 
 private val HANDLE_SIZE = 24.dp
 private val HANDLE_TOUCH_SIZE = 48.dp
-private const val MIN_WIDTH_FRACTION = 0.12f
-private const val MIN_HEIGHT_FRACTION = 0.05f
+private const val MIN_SELECTION_WIDTH_FRACTION = 0.12f
+private const val MIN_SELECTION_HEIGHT_FRACTION = 0.05f
