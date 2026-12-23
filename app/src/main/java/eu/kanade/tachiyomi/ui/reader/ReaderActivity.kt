@@ -233,9 +233,6 @@ class ReaderActivity : BaseActivity() {
             // page capture taken before the box appeared, so results already
             // drawn never pollute the next bubble's recognition.
             var selectionBitmap by remember { mutableStateOf<Bitmap?>(null) }
-            var selectionRect by remember {
-                mutableStateOf(SelectionRect(left = 0.15f, top = 0.35f, width = 0.7f, height = 0.22f))
-            }
             val translateScope = rememberCoroutineScope()
             // The overlay matches the captured visible area, so a page change invalidates it.
             LaunchedEffect(state.currentPage, state.currentChapter?.chapter?.id) {
@@ -246,7 +243,6 @@ class ReaderActivity : BaseActivity() {
             val autoTranslateTarget by readerPreferences.autoTranslateTargetLanguage.collectAsState()
             // A language change invalidates the overlay and every cached page.
             LaunchedEffect(autoTranslateSource, autoTranslateTarget) {
-                autoTranslateController.clearCache()
                 translatedBlocks = emptyList()
                 selectionBitmap = null
             }
@@ -346,47 +342,26 @@ class ReaderActivity : BaseActivity() {
 
                 selectionBitmap?.let { capturedBitmap ->
                     TranslateSelectionOverlay(
-                        rect = selectionRect,
-                        onRectChange = { selectionRect = it },
+                        initialRect = SelectionRect(
+                            left = 0.15f,
+                            top = 0.35f,
+                            width = 0.7f,
+                            height = 0.22f,
+                        ),
                         isTranslating = isTranslating,
                         hasResults = translatedBlocks.isNotEmpty(),
                         onCancel = {
                             selectionBitmap = null
                             setMenuVisibility(true)
                         },
-                        onTranslateWholePage = {
-                            if (!isTranslating) {
-                                isTranslating = true
-                                translateScope.launch {
-                                    try {
-                                        val blocks = autoTranslateController.translatePage(
-                                            pageKey = "${state.currentChapter?.chapter?.id}-${state.currentPage}",
-                                            bitmap = capturedBitmap,
-                                            sourceLanguage = autoTranslateSource,
-                                            targetLanguage = autoTranslateTarget,
-                                        )
-                                        translatedBlocks = blocks
-                                        selectionBitmap = null
-                                        setMenuVisibility(true)
-                                        if (blocks.isEmpty()) {
-                                            toast("Auto translate: no text found on this page")
-                                        }
-                                    } catch (e: Exception) {
-                                        toast("Auto translate failed: ${e.message}")
-                                    } finally {
-                                        isTranslating = false
-                                    }
-                                }
-                            }
-                        },
-                        onTranslateSelection = {
+                        onTranslateSelection = { rect ->
                             if (!isTranslating) {
                                 isTranslating = true
                                 translateScope.launch {
                                     try {
                                         val block = autoTranslateController.translateSelection(
                                             bitmap = capturedBitmap,
-                                            rect = selectionRect,
+                                            rect = rect,
                                             sourceLanguage = autoTranslateSource,
                                             targetLanguage = autoTranslateTarget,
                                         )
