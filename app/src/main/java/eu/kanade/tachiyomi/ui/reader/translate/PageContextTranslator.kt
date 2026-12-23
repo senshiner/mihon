@@ -29,7 +29,7 @@ class PageContextTranslator(
         memory: MutableMap<String, String> = mutableMapOf(),
     ): List<Pair<OcrBlock, String>> {
         if (blocks.isEmpty()) return emptyList()
-        val ordered = readingOrder(blocks, sourceLanguage)
+        val ordered = readingOrder(blocks.map { it.copy(text = normalizeOcrText(it.text)) }, sourceLanguage)
         val results = mutableListOf<Pair<OcrBlock, String>>()
         for (group in contextGroups(ordered)) {
             val translations = translateGroupInContext(
@@ -128,6 +128,23 @@ class PageContextTranslator(
         }
         if (group.isNotEmpty()) groups += group
         return groups
+    }
+
+    /**
+     * Comic lettering is usually all caps, and machine translators handle
+     * shouting text badly: idioms go literal ("make the train" became a
+     * training session) and the result comes back in caps too. Sentence-case
+     * mostly-uppercase text before sending it, and rejoin words hyphenated
+     * across lines.
+     */
+    private fun normalizeOcrText(text: String): String {
+        val rejoined = text.replace(Regex("-\\s+"), "").replace(Regex("\\s+"), " ").trim()
+        val letters = rejoined.filter { it.isLetter() }
+        if (letters.isEmpty()) return rejoined
+        val uppercaseRatio = letters.count { it.isUpperCase() }.toFloat() / letters.length
+        if (uppercaseRatio < 0.7f) return rejoined
+        val lowered = rejoined.lowercase()
+        return lowered.replaceFirstChar { it.uppercaseChar() }
     }
 
     companion object {
