@@ -71,6 +71,7 @@ fun TranslateSelectionOverlay(
     isTranslating: Boolean,
     hasResults: Boolean,
     onCancel: () -> Unit,
+    onReset: () -> Unit,
     onTranslateSelection: (SelectionRect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -216,6 +217,11 @@ fun TranslateSelectionOverlay(
         ) {
             TextButton(onClick = onCancel, enabled = !isTranslating) {
                 Text(if (hasResults) "Selesai" else "Batal", color = Color.White)
+            }
+            if (hasResults) {
+                TextButton(onClick = onReset, enabled = !isTranslating) {
+                    Text("Reset", color = Color.White)
+                }
             }
             Button(
                 onClick = { onTranslateSelection(rectState.value) },
