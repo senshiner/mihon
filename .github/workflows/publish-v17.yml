@@ -1,0 +1,49 @@
+# v17 publish workflow (retry after constant rename)
+name: Publish Auto Translate v17
+on:
+  push:
+    branches:
+      - feat/auto-translate-bing
+    paths:
+      - '.github/workflows/publish-v17.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: feat/auto-translate-bing
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          java-version-file: .github/.java-version
+          distribution: temurin
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Check code format
+        run: ./gradlew spotlessCheck
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest
+      - name: Verify SQLDelight migrations
+        run: ./gradlew verifySqlDelightMigration
+      - name: Build app
+        run: ./gradlew assembleRelease -Pdist=ci
+      - name: Rename APK
+        run: |
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk mihon-auto-translate-v17.apk
+          sha256sum mihon-auto-translate-v17.apk
+      - name: Create prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create auto-translate-v17 mihon-auto-translate-v17.apk \
+            --repo senshiner/mihon \
+            --target feat/auto-translate-bing \
+            --title "Mihon Auto Translate v17" \
+            --notes "Manual selection box in the reader: drag and resize the box over a speech bubble, only the text inside the box is translated and drawn back inside exactly that box. Whole-page translation remains available from the selection screen." \
+            --prerelease
