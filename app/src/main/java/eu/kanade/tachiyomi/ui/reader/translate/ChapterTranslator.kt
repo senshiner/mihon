@@ -260,7 +260,7 @@ class ChapterTranslator(
         return withContext(Dispatchers.Default) {
             val result = bitmap.copy(Bitmap.Config.ARGB_8888, true)
             val canvas = Canvas(result)
-            blocks.forEach { block -> drawBlock(canvas, block, result.width, result.height) }
+            blocks.forEach { block -> drawBlock(canvas, result, block) }
             result
         }
     }
@@ -270,7 +270,9 @@ class ChapterTranslator(
      * opaque rounded label per wrapped line, sized close to the
      * original lettering instead of one big box over the whole bubble.
      */
-    private fun drawBlock(canvas: Canvas, block: TranslatedBlock, pageWidth: Int, pageHeight: Int) {
+    private fun drawBlock(canvas: Canvas, bitmap: Bitmap, block: TranslatedBlock) {
+        val pageWidth = bitmap.width
+        val pageHeight = bitmap.height
         val blockWidth = block.width * pageWidth
         val blockHeight = block.height * pageHeight
         val wrapWidth = min(
@@ -298,8 +300,11 @@ class ChapterTranslator(
             layout = buildLayout(block.text, fontSize, textWidth)
         }
 
+        // Cover only with the colour already around the lettering, sampled
+        // from the block border, so artwork outside the text keeps its own
+        // colour instead of getting a white patch.
         val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
+            color = sampleBorderColor(bitmap, block)
             alpha = (PILL_ALPHA * 255).toInt()
         }
         val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -365,5 +370,36 @@ class ChapterTranslator(
         /** Folder names come from manga/chapter titles, so strip path separators. */
         fun sanitize(name: String): String =
             name.replace(Regex("[/\\\\:*?\"<>|]"), "_").trim().ifEmpty { "untitled" }
+    }
+
+    private fun sampleBorderColor(bitmap: Bitmap, block: TranslatedBlock): Int {
+        val left = (block.left * bitmap.width).toInt().coerceIn(0, bitmap.width - 1)
+        val top = (block.top * bitmap.height).toInt().coerceIn(0, bitmap.height - 1)
+        val right = ((block.left + block.width) * bitmap.width).toInt()
+            .coerceIn(left, bitmap.width - 1)
+        val bottom = ((block.top + block.height) * bitmap.height).toInt()
+            .coerceIn(top, bitmap.height - 1)
+        val samples = mutableListOf<Int>()
+        val stepX = max(1, (right - left) / 24)
+        val stepY = max(1, (bottom - top) / 24)
+        var x = left
+        while (x <= right) {
+            samples += bitmap.getPixel(x, top)
+            samples += bitmap.getPixel(x, bottom)
+            x += stepX
+        }
+        var y = top
+        while (y <= bottom) {
+            samples += bitmap.getPixel(left, y)
+            samples += bitmap.getPixel(right, y)
+            y += stepY
+        }
+        if (samples.isEmpty()) return Color.WHITE
+        fun median(values: List<Int>) = values.sorted()[values.size / 2]
+        return Color.rgb(
+            median(samples.map { Color.red(it) }),
+            median(samples.map { Color.green(it) }),
+            median(samples.map { Color.blue(it) }),
+        )
     }
 }
