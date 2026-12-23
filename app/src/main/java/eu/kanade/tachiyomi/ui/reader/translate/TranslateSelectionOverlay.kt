@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -73,9 +74,11 @@ fun TranslateSelectionOverlay(
     onCancel: () -> Unit,
     onReset: () -> Unit,
     onTranslateSelection: (SelectionRect) -> Unit,
+    onRectChange: (SelectionRect) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val rectState = remember { mutableStateOf(initialRect) }
+    LaunchedEffect(rectState.value) { onRectChange(rectState.value) }
     val rect = rectState.value
     val primary = MaterialTheme.colorScheme.primary
 
