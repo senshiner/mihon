@@ -161,7 +161,11 @@ class PageContextTranslator(
             "catch \$1",
         )
         result = result.replace(Regex("(?i)\\bmake it in time\\b"), "arrive in time")
-        result = result.replace(Regex("(?i)\\bmiss the (train|bus|flight|plane|ferry|tram)\\b"), "be too late for the \$1")
+        result = result.replace(
+            Regex("(?i)\\bmiss the (train|bus|flight|plane|ferry|tram)\\b"),
+            "be too late for the \$1",
+        )
+        result = IdiomDictionary.apply(result)
         return result
     }
 
