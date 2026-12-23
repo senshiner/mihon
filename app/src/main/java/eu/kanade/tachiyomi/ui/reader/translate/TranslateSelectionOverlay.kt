@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.translate
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -18,19 +19,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * The user-adjusted selection rectangle, as fractions of the captured page.
@@ -52,89 +59,83 @@ data class SelectionRect(
  * dragging inside the rectangle moves it, and dragging a corner handle
  * resizes it. The rectangle stays open after a translation so the reader can
  * move it to the next bubble and translate again; results accumulate.
+ *
+ * The rectangle lives in local state and the gesture detectors are keyed
+ * once, reading and writing that state directly. Hoisting the rectangle to
+ * the activity and re-keying pointerInput on every change restarted the
+ * drag detector on each move event, which made dragging stutter badly.
  */
 @Composable
 fun TranslateSelectionOverlay(
-    rect: SelectionRect,
-    onRectChange: (SelectionRect) -> Unit,
+    initialRect: SelectionRect,
     isTranslating: Boolean,
     hasResults: Boolean,
     onCancel: () -> Unit,
-    onTranslateWholePage: () -> Unit,
-    onTranslateSelection: () -> Unit,
+    onTranslateSelection: (SelectionRect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val rectState = remember { mutableStateOf(initialRect) }
+    val rect = rectState.value
+    val primary = MaterialTheme.colorScheme.primary
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val screenWidthPx = with(density) { maxWidth.toPx() }
         val screenHeightPx = with(density) { maxHeight.toPx() }
-        val leftPx = rect.left * screenWidthPx
-        val topPx = rect.top * screenHeightPx
-        val widthPx = rect.width * screenWidthPx
-        val heightPx = rect.height * screenHeightPx
-        val dim = Color.Black.copy(alpha = 0.45f)
 
-        // Dim everything outside the selection so it is obvious which area
-        // will be read.
-        Box(
-            modifier = Modifier
-                .offset(x = 0.dp, y = 0.dp)
-                .size(width = maxWidth, height = with(density) { topPx.toDp() })
-                .background(dim),
-        )
-        Box(
-            modifier = Modifier
-                .offset(x = 0.dp, y = with(density) { (topPx + heightPx).toDp() })
-                .size(
-                    width = maxWidth,
-                    height = with(density) { (screenHeightPx - topPx - heightPx).toDp() },
-                )
-                .background(dim),
-        )
-        Box(
-            modifier = Modifier
-                .offset(x = 0.dp, y = with(density) { topPx.toDp() })
-                .size(
-                    width = with(density) { leftPx.toDp() },
-                    height = with(density) { heightPx.toDp() },
-                )
-                .background(dim),
-        )
-        Box(
-            modifier = Modifier
-                .offset(
-                    x = with(density) { (leftPx + widthPx).toDp() },
-                    y = with(density) { topPx.toDp() },
-                )
-                .size(
-                    width = with(density) { (screenWidthPx - leftPx - widthPx).toDp() },
-                    height = with(density) { heightPx.toDp() },
-                )
-                .background(dim),
-        )
+        // Dim everything outside the selection and draw its border in one
+        // canvas pass, so a drag only redraws instead of relayouting boxes.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val current = rectState.value
+            val leftPx = current.left * size.width
+            val topPx = current.top * size.height
+            val widthPx = current.width * size.width
+            val heightPx = current.height * size.height
+            val dim = Color.Black.copy(alpha = 0.45f)
+            drawRect(dim, Offset.Zero, Size(size.width, topPx))
+            drawRect(
+                dim,
+                Offset(0f, topPx + heightPx),
+                Size(size.width, size.height - topPx - heightPx),
+            )
+            drawRect(dim, Offset(0f, topPx), Size(leftPx, heightPx))
+            drawRect(
+                dim,
+                Offset(leftPx + widthPx, topPx),
+                Size(size.width - leftPx - widthPx, heightPx),
+            )
+            drawRect(
+                color = primary,
+                topLeft = Offset(leftPx, topPx),
+                size = Size(widthPx, heightPx),
+                style = Stroke(width = 2.dp.toPx()),
+            )
+        }
 
-        // The selection itself: drag inside to move it.
+        // The selection itself: drag inside to move it. The offset lambda
+        // runs in the layout phase, so moving does not recompose the box.
         Box(
             modifier = Modifier
-                .offset(
-                    x = with(density) { leftPx.toDp() },
-                    y = with(density) { topPx.toDp() },
-                )
+                .offset {
+                    val current = rectState.value
+                    IntOffset(
+                        (current.left * screenWidthPx).roundToInt(),
+                        (current.top * screenHeightPx).roundToInt(),
+                    )
+                }
                 .size(
-                    width = with(density) { widthPx.toDp() },
-                    height = with(density) { heightPx.toDp() },
+                    width = with(density) { (rect.width * screenWidthPx).toDp() },
+                    height = with(density) { (rect.height * screenHeightPx).toDp() },
                 )
-                .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp))
-                .pointerInput(rect) {
+                .pointerInput(Unit) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
-                        onRectChange(
-                            rect.copy(
-                                left = (rect.left + dragAmount.x / screenWidthPx)
-                                    .coerceIn(0f, 1f - rect.width),
-                                top = (rect.top + dragAmount.y / screenHeightPx)
-                                    .coerceIn(0f, 1f - rect.height),
-                            ),
+                        val current = rectState.value
+                        rectState.value = current.copy(
+                            left = (current.left + dragAmount.x / screenWidthPx)
+                                .coerceIn(0f, 1f - current.width),
+                            top = (current.top + dragAmount.y / screenHeightPx)
+                                .coerceIn(0f, 1f - current.height),
                         )
                     }
                 },
@@ -148,25 +149,34 @@ fun TranslateSelectionOverlay(
             Corner(isLeft = false, isTop = false),
         )
         corners.forEach { corner ->
-            val cornerXPx = if (corner.isLeft) leftPx else leftPx + widthPx
-            val cornerYPx = if (corner.isTop) topPx else topPx + heightPx
             Box(
                 modifier = Modifier
-                    .offset(
-                        x = with(density) { cornerXPx.toDp() } - HANDLE_TOUCH_SIZE / 2,
-                        y = with(density) { cornerYPx.toDp() } - HANDLE_TOUCH_SIZE / 2,
-                    )
+                    .offset {
+                        val current = rectState.value
+                        val cornerXPx = if (corner.isLeft) {
+                            current.left * screenWidthPx
+                        } else {
+                            current.right * screenWidthPx
+                        }
+                        val cornerYPx = if (corner.isTop) {
+                            current.top * screenHeightPx
+                        } else {
+                            current.bottom * screenHeightPx
+                        }
+                        IntOffset(
+                            (cornerXPx - HANDLE_TOUCH_SIZE.toPx() / 2).roundToInt(),
+                            (cornerYPx - HANDLE_TOUCH_SIZE.toPx() / 2).roundToInt(),
+                        )
+                    }
                     .size(HANDLE_TOUCH_SIZE)
-                    .pointerInput(rect, corner) {
+                    .pointerInput(corner) {
                         detectDragGestures { change, dragAmount ->
                             change.consume()
-                            onRectChange(
-                                resize(
-                                    rect = rect,
-                                    corner = corner,
-                                    dragXFraction = dragAmount.x / screenWidthPx,
-                                    dragYFraction = dragAmount.y / screenHeightPx,
-                                ),
+                            rectState.value = resize(
+                                rect = rectState.value,
+                                corner = corner,
+                                dragXFraction = dragAmount.x / screenWidthPx,
+                                dragYFraction = dragAmount.y / screenHeightPx,
                             )
                         }
                     },
@@ -175,7 +185,7 @@ fun TranslateSelectionOverlay(
                 Box(
                     modifier = Modifier
                         .size(HANDLE_SIZE)
-                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                        .background(primary, CircleShape)
                         .border(2.dp, Color.White, CircleShape),
                 )
             }
@@ -207,10 +217,10 @@ fun TranslateSelectionOverlay(
             TextButton(onClick = onCancel, enabled = !isTranslating) {
                 Text(if (hasResults) "Selesai" else "Batal", color = Color.White)
             }
-            OutlinedButton(onClick = onTranslateWholePage, enabled = !isTranslating) {
-                Text("Seluruh halaman")
-            }
-            Button(onClick = onTranslateSelection, enabled = !isTranslating) {
+            Button(
+                onClick = { onTranslateSelection(rectState.value) },
+                enabled = !isTranslating,
+            ) {
                 Text(if (isTranslating) "Menerjemahkan..." else "Terjemahkan kotak ini")
             }
         }
