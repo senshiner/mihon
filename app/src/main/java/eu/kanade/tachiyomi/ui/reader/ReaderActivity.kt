@@ -354,6 +354,9 @@ class ReaderActivity : BaseActivity() {
                             selectionBitmap = null
                             setMenuVisibility(true)
                         },
+                        onReset = {
+                            translatedBlocks = emptyList()
+                        },
                         onTranslateSelection = { rect ->
                             if (!isTranslating) {
                                 isTranslating = true
@@ -411,7 +414,7 @@ class ReaderActivity : BaseActivity() {
                         Text(
                             when {
                                 isTranslating -> "Translating..."
-                                translatedBlocks.isNotEmpty() -> "Hide translation"
+                                translatedBlocks.isNotEmpty() -> "Reset translate"
                                 else -> "Translate"
                             },
                         )
