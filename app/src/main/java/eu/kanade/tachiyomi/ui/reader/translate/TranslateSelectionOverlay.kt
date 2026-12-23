@@ -87,27 +87,14 @@ fun TranslateSelectionOverlay(
         val screenWidthPx = with(density) { maxWidth.toPx() }
         val screenHeightPx = with(density) { maxHeight.toPx() }
 
-        // Dim everything outside the selection and draw its border in one
-        // canvas pass, so a drag only redraws instead of relayouting boxes.
+        // No dimming: the page stays at its original brightness and only
+        // the selection border is drawn, in one canvas pass.
         Canvas(modifier = Modifier.fillMaxSize()) {
             val current = rectState.value
             val leftPx = current.left * size.width
             val topPx = current.top * size.height
             val widthPx = current.width * size.width
             val heightPx = current.height * size.height
-            val dim = Color.Black.copy(alpha = 0.45f)
-            drawRect(dim, Offset.Zero, Size(size.width, topPx))
-            drawRect(
-                dim,
-                Offset(0f, topPx + heightPx),
-                Size(size.width, size.height - topPx - heightPx),
-            )
-            drawRect(dim, Offset(0f, topPx), Size(leftPx, heightPx))
-            drawRect(
-                dim,
-                Offset(leftPx + widthPx, topPx),
-                Size(size.width - leftPx - widthPx, heightPx),
-            )
             drawRect(
                 color = primary,
                 topLeft = Offset(leftPx, topPx),
