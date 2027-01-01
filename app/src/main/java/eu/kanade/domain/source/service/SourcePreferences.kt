@@ -76,6 +76,11 @@ class SourcePreferences(
 
     val extensionUpdatesCount: Preference<Int> = preferenceStore.getInt("ext_updates_count", 0)
 
+    val defaultExtensionStoreSeeded: Preference<Boolean> = preferenceStore.getBoolean(
+        Preference.appStateKey("default_extension_store_seeded"),
+        false,
+    )
+
     val trustedExtensions: Preference<Set<String>> = preferenceStore.getStringSet(
         Preference.appStateKey("trusted_extensions"),
         emptySet(),
