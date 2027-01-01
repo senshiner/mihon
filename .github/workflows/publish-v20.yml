@@ -1,4 +1,4 @@
-# v20 publish workflow
+# v20 publish workflow (retry after DownloadManager fix)
 name: Publish Auto Translate v20
 on:
   push:
