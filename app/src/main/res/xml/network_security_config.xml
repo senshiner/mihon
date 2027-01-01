@@ -12,6 +12,13 @@
             <certificates
                 src="user"
                 tools:ignore="AcceptsUserCertificates" />
+
+            <!-- Some Cloudflare chains are cross-signed to the removed AAA
+                 Certificate Services root, which newer Android trust stores
+                 reject. Trust the SSL.com 2022 roots those chains also
+                 validate against, directly. -->
+            <certificates src="@raw/sslcom_tls_ecc_root_2022" />
+            <certificates src="@raw/sslcom_tls_rsa_root_2022" />
         </trust-anchors>
     </base-config>
 </network-security-config>
