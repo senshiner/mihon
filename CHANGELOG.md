@@ -11,6 +11,8 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - `Other` - for technical stuff.
 
 ## [Unreleased]
+### Fixed
+- Sources behind Cloudflare no longer fail with an "Unacceptable certificate" error on some connections
 ### Added
 - The Keiyoushi extension store is included by default, so extensions can be installed and updated from inside the app; removing the store keeps it removed
 ### Removed
