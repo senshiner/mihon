@@ -11,6 +11,10 @@ The format is a modified version of [Keep a Changelog](https://keepachangelog.co
 - `Other` - for technical stuff.
 
 ## [Unreleased]
+### Added
+- The Keiyoushi extension store is included by default, so extensions can be installed and updated from inside the app; removing the store keeps it removed
+### Removed
+- Downloading a chapter no longer translates it automatically; translation is available while reading
 ### Fixed
 - Chapter download translation now finds page images in subfolders, unusual extensions, and a sibling CBZ, and translation labels are smaller
 - Auto translate labels no longer clip the last letters, and the target language resets to Indonesian once so a stale saved choice cannot keep translations in the wrong language
