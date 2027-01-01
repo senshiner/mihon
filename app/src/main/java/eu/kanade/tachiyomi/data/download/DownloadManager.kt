@@ -253,7 +253,6 @@ class DownloadManager(
     }
 
     suspend fun cancelQueuedDownloads(downloads: List<Download>) {
-        downloads.forEach { chapterTranslateManager.cancel(it.chapter.id) }
         downloader.dequeue(downloads.map { it.chapter })
     }
 
